@@ -42,6 +42,12 @@ text
 2. 먼저 인코딩 할때 UTF-8 바이트를 빠짐없이 토큰에 담고 BPE는 바이트를 묶기만 해서 정보가 사라지지않는다 디코딩할때 토큰 바이트를 원래대로 이어붙이고 마지막에 한번만 UTF-8로 해석 하기때문에 다시 합쳐도 원문이 복원된다
 3. 가장 자주 붙어 나오는 두 토큰을 하나로 합쳐 사전에 새 토큰으로 등록하는 일을, 더 합칠 게 없거나 사전이 목표 크기가 될 때까지 반복한다.
 
+#### Day 3. Next-token Dataset과 Embedding 정리
+
+1. gpt는 지금까지 토큰으로 다음 토큰을 맞추는 모델이라서 각 위치의 정답은 input에서 한칸 뒤의 토큰이다. 한칸 밀면 input 한조각으로 정답n개를 한번에 만들수있음
+2. stride를 작게하면 샘플수가 늘어나고 이웃한 인덱스끼리 토큰이 겹친다. 데이터를 더많이 쓰는 대신 같은 토큰을 여러번 봐서 과적합 위험이 커질수있음
+3. 토큰임베딩은 토큰 ID로 조회한 벡터로 토큰이 무엇인지이고 포지션 임베딩은 위치번호로 조회한 벡터로 몇번째 자리에 있는지 표현함 셀프어텐션은 순서를 구분하지 못해서 둘을 더해서 같은 토큰이라도 자리에 따라 벡터가 달라지게한다
+
 ---
 
 ## 2. 핵심 구현
@@ -69,6 +75,15 @@ text
 - 주의: `encode`가 `merges`를 같은 순서로 다시 적용하므로 기록 순서가 중요하다.
 
 ### 2.2 Dataset (`GPTDatasetV1`)·Embedding
+
+**`GPTDatasetV1.__init__` 슬라이딩 윈도 루프**
+
+- 판단: 시작 위치 `i`를 `range(0, len(token_ids) - max_length, stride)`로 돌렸다. target 마지막 인덱스가 `i + max_length`이고 이 값이 `len(token_ids)`보다 작아야 하므로 `i < len(token_ids) - max_length`이다.
+- 판단: input은 `token_ids[i : i + max_length]`, target은 한 칸 뒤인 `token_ids[i + 1 : i + max_length + 1]`로 잘랐다.
+- 주의: input만 보면 `max_length`개면 되지만 target까지 만들려면 `max_length + 1`개가 필요하다. `[10, 11, 12, 13, 14]`, `max_length = 3`에서 시작 2는 target에 없는 인덱스 5가 필요해서 쓸 수 없다. 남는 토큰은 채우지 않고 버린다.
+- 주의: target 조각은 `self.target_ids`에 넣어야 한다. `input_ids`에 넣으면 `target_ids`가 비어 `__getitem__`에서 `IndexError`가 난다.
+- 주의: 이웃한 조각끼리 `max_length − stride`개 토큰이 겹친다. 길이 10, `max_length = 4`일 때 stride 4 → 2개(겹침 0), stride 2 → 3개(겹침 2), stride 1 → 6개(겹침 3).
+- 검증: `pytest tests/test_dataset.py` 6개 통과.
 
 ### 2.3 Attention (single-head, causal multi-head)
 
@@ -128,6 +143,7 @@ AI 사용 자체는 감점 사유가 아닙니다. 사용 사실과 검증 과�
 
 ## 7. 회고
 
-- 이해한 개념:
+- 이해한 개념: 정규식(공백) 토큰화는 띄어쓰기와 조사에 따라 같은 말도 다른 토큰이 되어 어휘사전이 커지고, 사전에 없는 단어는 알 수 없는 단어로 처리되어 정보가 사라진다.
+  BPE는 자주 나오는 조각을 토큰으로 합치고 처음 보는 단어도 바이트 단위로 쪼개 표현할 수 있어서 이 문제를 줄인다.
 - 남은 질문:
 - 다시 구현할 때 확인할 것:
