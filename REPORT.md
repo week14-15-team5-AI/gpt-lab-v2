@@ -67,6 +67,17 @@ text
 3. **causal mask의 대각선을 가리면 안 되는 이유는 무엇인가?**
    대각선은 자기 자신으로 미래가 아니다. 입력으로 주어진 정보기때문에 커닝이 아니고, 가리게 되면 첫 행이 전부 -inf가 되기 때문에 소프트맥스가 NaN이 된다
 
+#### Day 5. Causal Multi-Head Attention 정리
+
+1. **Day 4의 attention 함수를 head마다 반복 호출하지 않고 한 번에 쓸 수 있는 이유는 무엇인가?**
+   Day 4 함수는 마지막 두 축 (T, D)만 쓰고, 앞쪽 축은 독립적으로 반복할 batch 축으로 처리한다. head 축 H를 앞으로 빼 두면 H도 문장 축 B처럼 batch 축이 되어, 문장끼리 섞이지 않듯 head끼리도 섞이지 않고 각자 따로 attention이 계산된다. 그래서 for문 없이 함수를 한 번만 호출해도 된다.
+2. **multi-head attention은 Q, K, V를 여러 head로 나누고 다시 합쳐 무엇을 얻으려 하는가?**
+   각 head가 서로 다른 관계를 따로 학습하게 한다. head가 하나뿐이면 한 토큰이 한가지 분포만 가질수있지만 여러 head면 여러관점을 동시에 볼수있다. 각 head 결과를 이어붙이고 out_proj로 섞어서 여러관점을 하나로 합침
+3. **미래 token을 바꿔도 과거 출력이 변하지 않는다는 검증은 무엇을 보장하는가?**
+   causal 성질인 미래 정보가 새지않기 때문이고 미래토큰이 과거출력에 영향을 주면 정답을 미리 보고 배끼는셈이라서 미래토큰이 없어서 제대로 동작하지 않을수 있음 그래서 mask의 결과로 확인한다
+4. **transpose 후 view 전에 contiguous()가 필요한 이유는 무엇인가?**
+   transpose는 메모리를 옮기지 않고 읽는 순서만 바꾸는데, view는 메모리에 놓인 순서대로만 끊어 읽을 수 있어서 그대로 view하면 RuntimeError가 난다. contiguous()가 데이터를 바뀐 순서대로 새 메모리에 복사해 주기 때문에 그 뒤에 view를 할 수 있다.
+
 ---
 
 ## 2. 핵심 구현
@@ -102,7 +113,7 @@ text
 - 주의: input만 보면 `max_length`개면 되지만 target까지 만들려면 `max_length + 1`개가 필요하다. `[10, 11, 12, 13, 14]`, `max_length = 3`에서 시작 2는 target에 없는 인덱스 5가 필요해서 쓸 수 없다. 남는 토큰은 채우지 않고 버린다.
 - 주의: target 조각은 `self.target_ids`에 넣어야 한다. `input_ids`에 넣으면 `target_ids`가 비어 `__getitem__`에서 `IndexError`가 난다.
 - 주의: 이웃한 조각끼리 `max_length − stride`개 토큰이 겹친다. 길이 10, `max_length = 4`일 때 stride 4 → 2개(겹침 0), stride 2 → 3개(겹침 2), stride 1 → 6개(겹침 3).
-- 검증: `pytest tests/test_dataset.py` 6개 통과.
+- 검증: 6개 통과.
 
 ### 2.3 Attention (single-head, causal multi-head)
 
@@ -116,7 +127,17 @@ text
 - 주의: 3차원 이상에서 `keys.T`는 축 순서를 전부 뒤집는다. `(B, T, D)` → `(D, T, B)`가 되어 shape 에러가 난다.
 - 주의: softmax 줄이 `if mask is not None:` 안에 들어가면 mask가 없을 때 `attn_weights`가 만들어지지 않는다. mask 적용만 if 안에 두고 softmax는 항상 실행해야 한다.
 - 주의: mask는 True인 칸을 가린다. 대각선(자기 자신)은 가리면 안 되므로 `triu(..., diagonal=1)`로 만든다.
-- 검증: `pytest tests/test_attention_practice.py` 10개 통과.
+- 검증: 10개 통과.
+
+**`MultiHeadAttention.forward` (Day 5)**
+
+- 판단: head 분리는 `view(B, T, H, D)` → `transpose(1, 2)`로 `(B, H, T, D)`를 만들었다. 마지막 축만 `(H, D)`로 쪼갠 뒤 head 축을 앞으로 옮겨야 token끼리 섞이지 않는다.
+- 판단: score·mask·softmax는 Day 4 함수에 맡겼다. `(B, H)`가 batch 축으로 처리되어 한 번 호출로 모든 head가 계산된다. dropout은 `self.dropout`을 넘겼다.
+- 판단: mask는 `causal_mask`가 True면 `self.mask.bool()[:T, :T]`, False면 `None`을 넘겼다.
+- 판단: head 결합은 분리의 역순인 `transpose(1, 2)` → `contiguous().view(B, T, d_out)` → `out_proj`로 했다.
+- 주의: 결합할 때 transpose 없이 바로 view하면 shape가 맞아서 에러 없이 head와 token이 섞인다.
+- 주의: `causal_mask is not None`처럼 쓰면 False도 None이 아니라서 항상 True가 된다. bool 인자는 `if causal_mask:`로 검사한다.
+- 검증: 12개 통과.
 
 ### 2.4 Block·GPT (LayerNorm, FeedForward, TransformerBlock, GPTModel, `calc_loss_batch`, generation)
 
@@ -161,6 +182,7 @@ text
 | (Day 2 `train`) `KeyError: 260`                                                                                     | `BPETokenizer(vocab_size=300).train("aaabdaaabac")`       | 두 번째 반복에서 `ids`에는 260이 있는데 `id_to_token`에는 260 키가 없음                                                     | 처음엔 새 토큰을 사전에 등록하지 않아 사전이 안 커지고 `new_id`가 계속 260. 등록을 추가한 뒤에도 `id_to_token[new_byte] = new_id`처럼 키·값을 반대로 넣음 | `id_to_token[new_id] = new_byte`(ID → bytes), `token_to_id[new_byte] = new_id`(bytes → ID), `merges.append(max_pair)` → merge 순서 `[(101, 101), (101, 102), (260, 261)]` 확인, `pytest tests/test_bpe.py` 17개 통과 |
 | (Day 4 점곱) `RuntimeError: Expected size for first two dimensions of batch2 tensor to be: [2, 2] but got: [2, 3].` | `x = [[[1,0],[0,1],[1,1]]]` (1, 3, 2)로 `x @ x.T`         | `x.T`의 shape이 `(2, 3)` 전치가 아니라 `(2, 3, 1)`. 점수가 `(B, T, T)`가 되어야 하는데 행렬 곱 자체가 안 됨                 | `.T`는 3차원 이상에서 마지막 두 축이 아니라 축 순서를 전부 뒤집음 (`(B, T, D)` → `(D, T, B)`)                                                             | `queries @ keys.transpose(-2, -1)`로 마지막 두 축만 전치 → shape 에러 사라짐                                                                                                                                         |
 | (Day 4) `ValueError: too many values to unpack (expected 2)`                                                        | 테스트의 `out, w = scaled_dot_product_attention(q, k, v)` | 반환값이 하나라 `(context_vec, attn_weights)` 두 개로 못 나눔. 그 하나도 `masked / attn_weights`(나누기)라 문맥 벡터가 아님 | 문맥 벡터를 values 가중합이 아니라 나누기로 계산했고, 반환을 튜플로 하지 않음                                                                             | `return used @ values, attn_weights`로 가중합과 dropout 전 weight를 함께 반환. softmax 축도 `dim=1` → `dim=-1`로 수정                                                                                                |
+| (Day 5 head 결합) 처음 `view(B, T, D)`로 썼을 때는 원소 개수가 맞지 않아 RuntimeError가 날 상황이었고, `view(B, T, d_out)`으로 고친 뒤에는 에러 없이 결과만 틀림 | `context_vec` (B=1, H=2, T=2, D=1), 값 head1: [a, b], head2: [c, d] | 기대는 token0: [a, c], token1: [b, d]인데 `(B, H, T, D)`를 바로 view하면 token0: [a, b], token1: [c, d]. 한 token 자리에 같은 head의 여러 token 값이 들어감 (head와 token이 섞임) | 결합은 분리(`view` 다음 `transpose`)의 역순이어야 하는데 `transpose(1, 2)`를 빠뜨림. 교재는 이 transpose를 attention 계산 줄 끝에 붙여 두어서 옮길 때 놓침 | `transpose(1, 2).contiguous().view(B, T, d_out)` 순서로 고친 뒤 테스트 12개 통과 |
 
 ---
 
@@ -171,7 +193,7 @@ AI 사용 자체는 감점 사유가 아닙니다. 사용 사실과 검증 과�
 | 출처 (교재 / HINTS.md 단계 / 동료 / AI)                  | 질문·참고 내용                                                                                                     | 먼저 시도한 것                                                    | 직접 검증한 방법                                                                                                                                  |
 | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
 | AI (Claude)                                              | Day 1·4 selfcheck 답 피드백, Day 4 개념 질문(점곱, softmax, 문맥 벡터, QKV, causal mask, dropout)                  | 교재(1장, 3.1~3.5.1)를 먼저 읽고 내 말로 답하거나 정리해서 질문함 | 틀린 부분은 교재를 다시 읽고 고쳐서 재답변함. Day 4는 T=3 예제를 손으로 계산해 테스트 기대값과 비교                                               |
-| 교재 (『밑바닥부터 만들면서 배우는 LLM』 3.1~3.4, 3.5.1) | Day 4 과제 요구사항 학습 (self-attention, query/key/value, scaled dot-product, causal mask)                        | 교재를 읽고 코드를 따라 쳐봄                                      | 교재 코드와 과제 docstring의 차이(`keys.T` → `transpose(-2, -1)`, mask를 밖에서 받음)를 확인하고 `pytest tests/test_attention_practice.py`로 확인 |
+| 교재 (『밑바닥부터 만들면서 배우는 LLM』) | Day 4 과제 요구사항 학습<br>Day 5 멀티 헤드 어텐션 구현 참고 | Day 4: 교재를 읽고 코드를 따라 쳐봄<br>Day 5: 교재의 `MultiHeadAttention` 코드를 읽고 과제 forward에 옮겨 봄 | Day 4: 교재 코드와 과제 docstring의 차이(`keys.T` → `transpose(-2, -1)`, mask를 밖에서 받음)를 확인하고 `pytest tests/test_attention_practice.py`로 확인<br>Day 5: 교재는 forward 안에서 score·mask·softmax를 직접 계산하지만 과제는 Day 4 함수를 호출하는 차이를 확인함. 결합할 때 교재 코드의 `transpose(1, 2)`를 빠뜨렸다가 고친 뒤 테스트 12개 통과 |
 | HINTS.md (Day 4 힌트 1~2단계)                            | 점수 계산을 위한 keys 전치(`transpose(-2, -1)`), `@`의 batch 동작, mask broadcast, `masked_fill(mask, -torch.inf)` | docstring만 보고 먼저 구현함 (`keys.T`로 점곱)                    | 힌트대로 마지막 두 축만 전치하도록 고친 뒤 shape 에러가 사라진 것 확인, 테스트 10개 통과                                                          |
 
 ---
@@ -181,4 +203,4 @@ AI 사용 자체는 감점 사유가 아닙니다. 사용 사실과 검증 과�
 - 이해한 개념: 정규식(공백) 토큰화는 띄어쓰기와 조사에 따라 같은 말도 다른 토큰이 되어 어휘사전이 커지고, 사전에 없는 단어는 알 수 없는 단어로 처리되어 정보가 사라진다.
   BPE는 자주 나오는 조각을 토큰으로 합치고 처음 보는 단어도 바이트 단위로 쪼개 표현할 수 있어서 이 문제를 줄인다.
 - 남은 질문:
-- 다시 구현할 때 확인할 것:
+- 다시 구현할 때 확인할 것: head 분리와 결합은 서로 역순이다. 분리는 `view(B, T, H, D)` → `transpose(1, 2)`, 결합은 `transpose(1, 2)` → `contiguous().view(B, T, d_out)`. `view`는 token 축 T가 head 축 H보다 앞에 있을 때만 쓴다. 순서가 틀려도 shape가 맞으면 에러가 안 나므로 결과를 꼭 확인한다.
