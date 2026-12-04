@@ -45,9 +45,9 @@ class MultiHeadAttention(nn.Module):
             2) head 분리: 각 token의 d_out개 feature를        (B, H, T, D)
                H개 구간(각 D개)으로 나누고 head 축을 앞으로
             3) causal_mask가 True이면 self.mask를 bool로 바꿔 [:T, :T]만 사용
-            4) scaled_dot_product_attention 호출            context_vec (B, H, T, D), attn_weights (B, H, T, T)
-               self.dropout을 함께 넘깁니다
-            5) head 결합: 2)의 역순                          (B, T, d_out)
+            4) scaled_dot_product_attention 호출 context_vec (B, H, T, D), attn_weights (B, H, T, T)
+            self.dropout을 함께 넘깁니다
+            5) head 결합: 2)의 역순  (B, T, d_out)
             6) out_proj                                     (B, T, d_out)
 
         반환:
@@ -58,9 +58,51 @@ class MultiHeadAttention(nn.Module):
 
         자주 하는 실수:
         - (B, T, d_out)을 곧바로 (B, H, T, D)로 view  -> shape는 맞지만 token과 head가 섞임
-                                                        (head 분리 테스트 실패)
+        (head 분리 테스트 실패)
         - mask를 [:T, :T]로 자르지 않음               -> shape 불일치
         - 결합할 때 축을 바꾼 뒤 바로 view              -> RuntimeError (memory layout 문제)
         - self.dropout을 넘기지 않음                   -> attention dropout 테스트 실패
         """
+        B,T,d_in = x.shape
+        H = self.num_heads
+        D = self.head_dim
+        d_out = H * D
+
+        queries = self.W_query(x)
+        keys = self.W_key(x)
+        values = self.W_value(x)
+
+        queries =queries.view(B,T,self.num_heads,self.head_dim)
+        keys =keys.view(B,T,self.num_heads,self.head_dim)
+        values = values.view(B,T,self.num_heads,self.head_dim)
+
+        queries = queries.transpose(-3,-2)
+        keys = keys.transpose(-3,-2)
+        values = values.transpose(-3,-2)    
+        if causal_mask == True:
+            mask =self.mask.bool()[:T,:T]
+        else:   
+            mask = None
+        context_vec,attn_weight = scaled_dot_product_attention(queries, keys, values,mask=mask, dropout=self.dropout)
+        #헤드결합
+        context_vec = context_vec.transpose(-3,-2).contiguous().view(
+            B,T,d_out)
+        context_vec = self.out_proj(context_vec)
+        if return_attention_weights == False:
+            return context_vec
+        else:
+            return context_vec,attn_weight
         raise NotImplementedError("MultiHeadAttention.forward를 구현하세요.")
+
+
+
+
+
+
+
+
+
+
+
+
+
