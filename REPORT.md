@@ -78,6 +78,15 @@ text
 4. **transpose 후 view 전에 contiguous()가 필요한 이유는 무엇인가?**
    transpose는 메모리를 옮기지 않고 읽는 순서만 바꾸는데, view는 메모리에 놓인 순서대로만 끊어 읽을 수 있어서 그대로 view하면 RuntimeError가 난다. contiguous()가 데이터를 바뀐 순서대로 새 메모리에 복사해 주기 때문에 그 뒤에 view를 할 수 있다.
 
+#### Day 6. LayerNorm, FeedForward, TransformerBlock 정리
+
+1. **LayerNorm은 어떤 값들을 묶어 평균과 분산을 계산하며, 그 이유는 무엇인가?**
+   토큰 임베딩 벡터 하나의 마지막 차원(emb_dim) 값들을 묶어서 평균과 분산을 구한다. 토큰마다 독립적으로 정규화해서 배치 크기나 문장 길이에 영향을 받지 않는다. 층을 깊게 쌓아도 각 층 입력의 크기와 분포가 일정하게 유지되어서 학습이 안정적이고 수렴이 빨라진다.
+2. **attention과 FeedForward 중 token 사이 정보를 섞는 모듈은 무엇인가?**
+   attention이다. 각 토큰이 앞쪽 토큰들을 보고 가중합으로 정보를 모아서 토큰 사이 정보를 섞는다. FeedForward는 토큰마다 따로 변환해서 토큰끼리 섞지 않는다.
+3. **shortcut(residual) 연결에서 입력과 변환 결과가 같은 표현 크기를 가져야 하는 이유는 무엇인가?**
+   shortcut은 입력과 변환 결과를 원소별로 더하기(x + f(x)) 때문에 두 텐서의 크기가 같아야 한다. 블록의 입출력 크기가 같기 때문에 같은 블록을 여러 개 쌓을 수 있고, 덧셈으로 생긴 경로로 그레디언트가 앞쪽 층까지 줄지 않고 전달되어서 그레디언트 소실 문제를 막는다.
+
 ---
 
 ## 2. 핵심 구현
@@ -140,6 +149,26 @@ text
 - 검증: 12개 통과.
 
 ### 2.4 Block·GPT (LayerNorm, FeedForward, TransformerBlock, GPTModel, `calc_loss_batch`, generation)
+
+**`LayerNorm.forward` (Day 6)**
+
+- 판단: 평균과 분산은 `dim=-1, keepdim=True`로 마지막 차원(emb_dim)에서 구했다. token마다 따로 정규화해야 하고, `keepdim=True`여야 `(B, T, 1)`이 남아서 `x - mean`이 브로드캐스팅된다.
+- 판단: 분산은 `unbiased=False`(n으로 나눔)를 썼다. 교재와 `nn.LayerNorm`의 수치에 맞추기 위해서다.
+- 판단: `eps`는 `sqrt` 안에 더해 분산이 0일 때 0으로 나누는 것을 막았다.
+- 주의: scale/shift는 한 번만 적용한다. 처음에 `out`에서 적용하고 `return`에서 한 번 더 적용했는데, 초기값(scale=1, shift=0)에서는 결과가 같아 평균/분산 테스트는 통과하고 `test_uses_scale_and_shift`에서만 잡혔다.
+
+**`FeedForward.__init__` (Day 6)**
+
+- 판단: `nn.Sequential(Linear(C, 4C), GELU(), Linear(4C, C))`. 4배로 넓혀 표현력을 늘리고, 다시 C로 줄여 입출력 shape을 맞췄다.
+- 주의: GELU를 빼면 두 Linear가 하나의 선형 변환으로 합쳐져서 층을 두 개 둔 의미가 없어진다.
+- 주의: Linear는 마지막 축에만 적용되므로 FFN은 token끼리 섞지 않는다. token 사이를 섞는 건 attention이다.
+
+**`TransformerBlock.forward` (Day 6)**
+
+- 판단: Pre-LN 구조로 `norm → 서브층 → drop_shortcut → + shortcut`을 attention과 FFN 경로에 한 번씩 썼다. dropout은 residual을 더하기 전에 적용한다.
+- 판단: `shortcut = x`는 두 번 저장한다. 두 번째는 첫 residual을 더한 뒤의 x이다.
+- 주의: `x = self.norm2`처럼 `(x)`를 빼면 LayerNorm 모듈이 x에 들어가고, 에러는 다음 줄 Linear에서 `must be Tensor, not LayerNorm`으로 난다.
+- 검증: 13개 통과.
 
 ### 2.5 분류 (`prepare_for_classification`, `last_token_logits`)
 
