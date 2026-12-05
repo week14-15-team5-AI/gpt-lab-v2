@@ -94,7 +94,7 @@ Day 1의 교재 1장 읽기 안내와 참고 자료(영상, 인터랙티브 시�
 실행 규모는 Unit -> Smoke -> Light -> Basic 순서로 넓힙니다. 설정은 `src/configs.py`에 있으며, tokenizer와 모델의 vocabulary 크기가 같은지 `assert_vocab_match`로 확인합니다.
 
 | 규모 | 데이터·설정 | 진행 기준 |
-| --- | --- | --- |
+| --- | --- | --- | 
 | Smoke | 5천 자, vocab 300, context 32 | 반드시 실행 |
 | Light | 10만 자, vocab 1000, context 64 | Smoke 통과 후 이어서 실행 |
 | Basic | 사전 학습 텍스트 전체(약 140만 자), vocab 3000, context 128 | 여건이 허락하는 범위까지 실행 |

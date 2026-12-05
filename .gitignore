@@ -9,3 +9,9 @@ __pycache__/
 data/*.txt
 data/*.jsonl
 data/*.png
+
+# Local knowledge tools and private session transcripts
+ignore/
+graphify-out/
+AGENTS.md
+.codex/
