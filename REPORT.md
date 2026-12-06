@@ -99,6 +99,8 @@ AI 사용 자체는 감점 사유가 아닙니다. 사용 사실과 검증 과�
 | AI (Day 4) | 점수 행렬 `(i, j)`의 의미, `√head_dim`으로 나누는 이유, causal mask의 대각선을 남기는 이유를 설명하고 이해가 맞는지 확인했다. 반환할 가중치와 dropout을 적용해 Value를 섞을 가중치의 차이도 점검했다. | 3×3 점수 행렬에서 가릴 칸을 직접 표시하고, 점수 계산부터 Value 가중합까지 단계별로 작성했다. | `test_attention_practice.py`와 `selfcheck.py --day 4`에서 각각 테스트 10개가 통과했다. 코드를 보지 않고 selfcheck 개념 질문 3개에 답했다. |
 | 교재 3.5.2~3.5.3, 3.6.1~3.6.2 (Day 5 지정 범위) | Causal attention에서 dropout과 마스크를 다루는 방식, Q·K·V의 성분을 여러 head로 나눠 병렬 계산하고 토큰별로 다시 합치는 원리를 정리했다. | `B=1`, `T=3`, `H=2`, `D=2`인 예에서 각 head가 어떤 성분을 받는지 확인하고, 분리와 결합에 필요한 축 순서를 손으로 따라갔다. | head 분리와 스케일링, 미래 위치 차단, dropout 전달, projection까지의 gradient 전달을 테스트로 확인했다. |
 | AI (Day 5) | Day 4 함수를 head별로 반복 호출하지 않아도 되는 이유와, `transpose` 후 `view`와 `reshape`의 차이를 내 말로 설명하고 맞는지 확인했다. 작성한 `forward`에서 빠진 K·V의 head 분리와 출력 결합도 점검했다. | Q·K·V projection부터 출력 projection과 반환 분기까지 직접 작성하고, 각 단계의 텐서 모양을 추적했다. | `python -m pytest tests/test_attention.py -v`와 `python tools/selfcheck.py --day 5`에서 각각 12개가 통과했다. 미래 토큰을 바꿔도 과거 출력이 유지되는 검증의 의미를 포함해 개념 질문 4개에 답했다. |
+| 교재 4.1~4.5 (Day 6 지정 범위) | 토큰별 LayerNorm, GELU를 포함한 FeedForward, shortcut을 연결한 TransformerBlock의 구조를 정리했다. FeedForward가 표현 크기를 `C → 4C → C`로 바꿔 입력과 더할 수 있게 만드는 점을 확인했다. | `[1, 3]`과 `[10, 14]`의 평균과 분산을 각각 손으로 계산하고, FeedForward를 통과하는 텐서의 모양을 단계별로 추적했다. | LayerNorm과 PyTorch 기준 구현의 일치, FeedForward의 비선형성과 토큰별 독립 변환, TransformerBlock의 shortcut 동작을 테스트로 확인했다. |
+| AI (Day 6) | LayerNorm이 마지막 축에서 `N`으로 나눈 분산을 쓰는 이유, attention과 FeedForward의 역할 차이, 두 번째 shortcut에 attention 경로를 거쳐 갱신된 `x`를 저장해야 하는 이유를 점검했다. | `LayerNorm.forward`, `FeedForward`의 층 구성, `TransformerBlock.forward`를 순서대로 직접 작성했다. | Day 6 범위의 `pytest`와 `selfcheck`에서 각각 13개 테스트가 통과했다. 정규화 축, 토큰 간 정보 mixing, shortcut의 표현 크기에 관한 개념 질문 3개에 내 말로 답했다. |
 
 ---
 
