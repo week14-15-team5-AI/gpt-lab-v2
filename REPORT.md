@@ -87,6 +87,17 @@ text
 3. **shortcut(residual) 연결에서 입력과 변환 결과가 같은 표현 크기를 가져야 하는 이유는 무엇인가?**
    shortcut은 입력과 변환 결과를 원소별로 더하기(x + f(x)) 때문에 두 텐서의 크기가 같아야 한다. 블록의 입출력 크기가 같기 때문에 같은 블록을 여러 개 쌓을 수 있고, 덧셈으로 생긴 경로로 그레디언트가 앞쪽 층까지 줄지 않고 전달되어서 그레디언트 소실 문제를 막는다.
 
+#### Day 7. GPTModel, language modeling loss, greedy generation 정리
+
+1. **final_norm 출력과 out_head의 logits는 각각 무엇을 표현하는가?**
+   final_norm은 앞쪽 문맥을 반영한 벡터를 정규화한 것이고, out_head는 C차원 벡터를 vocab 크기 V로 바꾸는 층이다. 결과로 logits는 각 위치에서 다음 토큰이 vocab 각 단어일 점수다.
+2. **position index가 input과 같은 device에 있어야 하는 이유는 무엇인가?**
+   서로 다른 디바이스에 있으면 텐서끼리 연산을 하지 못한다.
+3. **학습 전 loss가 ln(vocab_size) 근처인 이유는 무엇인가?**
+   학습 전 모델은 아무것도 몰라서 V개 토큰에 거의 같은 확률을 준다. 정답 토큰의 확률도 약 1/V이므로 loss는 -ln(1/V) = ln(V)가 된다.
+4. **tiny-batch overfit이 확인하는 것과 확인하지 못하는 것은 무엇인가?**
+   같은 작은 batch를 반복 학습해서 loss가 뚜렷하게 내려가면, token shift부터 forward, loss, backward, step까지 계산 graph와 gradient가 끊기지 않고 연결되어 있다는 것을 확인할 수 있다. 하지만 그 batch를 외운 것일 뿐이라 처음 보는 데이터에서도 잘하는지는 확인하지 못한다.
+
 ---
 
 ## 2. 핵심 구현
@@ -170,6 +181,29 @@ text
 - 주의: `x = self.norm2`처럼 `(x)`를 빼면 LayerNorm 모듈이 x에 들어가고, 에러는 다음 줄 Linear에서 `must be Tensor, not LayerNorm`으로 난다.
 - 검증: 13개 통과.
 
+**`GPTModel.forward` (Day 7)**
+
+- 판단: `batch_size, seq_len = in_idx.shape`로 T를 꺼내고, 위치 번호 `torch.arange(seq_len, device=in_idx.device)`를 `pos_emb`에 넣었다. `pos_emb`에는 token ID가 아니라 0..T-1 위치 번호가 들어간다.
+- 판단: `tok_embeds (B, T, C) + pos_embeds (T, C)`는 브로드캐스팅으로 더하고, `drop_emb → trf_blocks → final_norm → out_head` 순서로 흘려 logits `(B, T, V)`를 반환했다. softmax는 하지 않는다.
+- 주의: `self.tok_emb`는 레이어 자체라 `self.tok_emb(in_idx)`처럼 호출해야 한다. forward 안에서 만든 `tok_embeds`는 지역 변수라 `self.`를 붙이면 안 된다.
+- 주의: `seq_len = in_idx.shape`처럼 풀지 않고 받으면 `torch.Size([B, T])` 전체가 들어가 `arange`에서 TypeError가 난다.
+
+**`generate_text_simple` (Day 7)**
+
+- 판단: `max_new_tokens`번 반복하면서 `idx[:, -context_size:]`로 뒤쪽 context만 잘라 넣었다. 자르지 않으면 T가 `context_length`를 넘어 `pos_emb` 인덱스 범위를 벗어난다.
+- 판단: 다음 토큰 예측에는 마지막 위치만 필요하므로 `logits[:, -1, :]`를 썼고, `argmax(dim=-1, keepdim=True)`로 `(B, 1)` 모양을 유지해 `torch.cat(..., dim=1)`로 이어 붙였다.
+- 판단: 생성 중에는 gradient가 필요 없으므로 모델 호출을 `torch.no_grad()`로 감쌌다.
+- 주의: softmax는 순서를 바꾸지 않으므로 argmax 결과는 logits에 바로 해도 같다. 교재 흐름대로 softmax를 남겨 두었다.
+- 주의: `keepdim=True`가 없으면 `(B,)`가 되어 `cat`에서 shape 에러가 난다.
+
+**`calc_loss_batch` (Day 7)**
+
+- 판단: `model(input_batch)`로 logits `(B, T, V)`를 구한 뒤, logits는 `flatten(0, 1)`로 `(B*T, V)`, target은 `flatten()`으로 `(B*T,)`로 펼쳐 `cross_entropy`에 넣었다. B개 문장의 T개 위치가 각각 독립적인 다음 토큰 분류 문제라 펼쳐도 의미가 같다.
+- 판단: `train.py`에 `F` import가 없어서 `torch.nn.functional.cross_entropy`로 전체 경로를 썼다.
+- 주의: 펼칠 대상은 `input_batch`가 아니라 logits와 `target_batch`다. input은 모델에 넣는 순간 역할이 끝난다.
+- 주의: 펼친 두 텐서를 반환하면 안 되고 cross entropy 결과인 scalar를 반환해야 한다. `loss.backward()`, `loss.item()`, 테스트의 `loss.dim() == 0`이 모두 scalar를 기대한다.
+- 검증: Day 7 테스트 28개 통과.
+
 ### 2.5 분류 (`prepare_for_classification`, `last_token_logits`)
 
 ---
@@ -177,9 +211,12 @@ text
 ## 3. 검증 결과
 
 - 전체 테스트 결과 (`python tools/selfcheck.py --all`):
-- 초기 loss와 `ln(vocab_size)` 비교: \_**\_ vs \_\_**
-- causal mask 확인 (mask 적용 전·후 attention matrix, 미래 token 변경 실험):
-- tiny-batch overfit: 초기 loss \_**\_ -> 최종 loss \_\_** (\_\_\_\_ step)
+- 초기 loss와 `ln(vocab_size)` 비교: 5.388 vs ln(200) = 5.298 (차이 0.09, vocab_size=200 테스트 설정, batch (4, 16)). 거의 균등분포로 찍고 있어 loss 계산이 정상이다.
+- causal mask 확인 (mask 적용 전·후 attention matrix, 미래 token 변경 실험): `MultiHeadAttention(d_in=8, d_out=8, num_heads=2)`, T=4, head 0 기준
+  - mask 적용 전: 첫 행 `[0.03, 0.11, 0.37, 0.49]`처럼 모든 칸에 값이 있어 미래 token도 본다.
+  - mask 적용 후: 대각선 위쪽이 모두 0이고 첫 행은 `[1.00, 0, 0, 0]`. 3번째 행은 `[0.65, 0.20, 0.08, 0.06]` → `[0.69, 0.22, 0.09, 0]`으로 가린 칸을 빼고 다시 정규화됐다. 마지막 행은 가릴 미래가 없어 전후가 같다. 행 합은 모두 1.00.
+  - 미래 token 변경: 마지막 token만 바꿨을 때 위치별 출력 차이 `[0.00, 0.00, 0.00, 0.62]`. 과거 위치 출력은 변하지 않고 마지막 위치만 바뀌어 미래 정보가 새지 않는다.
+- tiny-batch overfit: 초기 loss 3.772 -> 최종 loss 0.007 (200 step, vocab_size=50, batch (2, 8), AdamW lr=3e-3). 초기의 약 0.2%까지 떨어져 forward부터 step까지 gradient가 연결되어 있음을 확인했다. 같은 batch를 외운 결과라 일반화 성능을 뜻하지는 않는다.
 
 ---
 
@@ -212,6 +249,8 @@ text
 | (Day 4 점곱) `RuntimeError: Expected size for first two dimensions of batch2 tensor to be: [2, 2] but got: [2, 3].` | `x = [[[1,0],[0,1],[1,1]]]` (1, 3, 2)로 `x @ x.T`         | `x.T`의 shape이 `(2, 3)` 전치가 아니라 `(2, 3, 1)`. 점수가 `(B, T, T)`가 되어야 하는데 행렬 곱 자체가 안 됨                 | `.T`는 3차원 이상에서 마지막 두 축이 아니라 축 순서를 전부 뒤집음 (`(B, T, D)` → `(D, T, B)`)                                                             | `queries @ keys.transpose(-2, -1)`로 마지막 두 축만 전치 → shape 에러 사라짐                                                                                                                                         |
 | (Day 4) `ValueError: too many values to unpack (expected 2)`                                                        | 테스트의 `out, w = scaled_dot_product_attention(q, k, v)` | 반환값이 하나라 `(context_vec, attn_weights)` 두 개로 못 나눔. 그 하나도 `masked / attn_weights`(나누기)라 문맥 벡터가 아님 | 문맥 벡터를 values 가중합이 아니라 나누기로 계산했고, 반환을 튜플로 하지 않음                                                                             | `return used @ values, attn_weights`로 가중합과 dropout 전 weight를 함께 반환. softmax 축도 `dim=1` → `dim=-1`로 수정                                                                                                |
 | (Day 5 head 결합) 처음 `view(B, T, D)`로 썼을 때는 원소 개수가 맞지 않아 RuntimeError가 날 상황이었고, `view(B, T, d_out)`으로 고친 뒤에는 에러 없이 결과만 틀림 | `context_vec` (B=1, H=2, T=2, D=1), 값 head1: [a, b], head2: [c, d] | 기대는 token0: [a, c], token1: [b, d]인데 `(B, H, T, D)`를 바로 view하면 token0: [a, b], token1: [c, d]. 한 token 자리에 같은 head의 여러 token 값이 들어감 (head와 token이 섞임) | 결합은 분리(`view` 다음 `transpose`)의 역순이어야 하는데 `transpose(1, 2)`를 빠뜨림. 교재는 이 transpose를 attention 계산 줄 끝에 붙여 두어서 옮길 때 놓침 | `transpose(1, 2).contiguous().view(B, T, d_out)` 순서로 고친 뒤 테스트 12개 통과 |
+| (Day 7 `GPTModel.forward`) `TypeError: arange() received an invalid combination of arguments - got (torch.Size, ...)` | `in_idx` (B, T) | `seq_len`에 숫자 T가 아니라 `torch.Size([B, T])` 전체가 들어감 | 안 쓰는 `batch_size`를 지우면서 `seq_len = in_idx.shape`가 되어 shape를 풀어 받지 못함 | `batch_size, seq_len = in_idx.shape`로 되돌림 |
+| (Day 7 `calc_loss_batch`) `AttributeError: 'tuple' object has no attribute 'dim'` | `x, y = randint(0, 200, (2, 8))` | 반환값이 scalar loss가 아니라 `(logits_flat, targets_flat)` 튜플 | 펼치기까지만 하고 cross entropy로 채점하지 않음. `backward()`·`.item()`은 scalar가 필요함 | `torch.nn.functional.cross_entropy(logits_flat, targets_flat)` 결과(scalar)를 반환 → 테스트 28개 통과 |
 
 ---
 
@@ -222,7 +261,7 @@ AI 사용 자체는 감점 사유가 아닙니다. 사용 사실과 검증 과�
 | 출처 (교재 / HINTS.md 단계 / 동료 / AI)                  | 질문·참고 내용                                                                                                     | 먼저 시도한 것                                                    | 직접 검증한 방법                                                                                                                                  |
 | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
 | AI (Claude)                                              | Day 1·4 selfcheck 답 피드백, Day 4 개념 질문(점곱, softmax, 문맥 벡터, QKV, causal mask, dropout)                  | 교재(1장, 3.1~3.5.1)를 먼저 읽고 내 말로 답하거나 정리해서 질문함 | 틀린 부분은 교재를 다시 읽고 고쳐서 재답변함. Day 4는 T=3 예제를 손으로 계산해 테스트 기대값과 비교                                               |
-| 교재 (『밑바닥부터 만들면서 배우는 LLM』) | Day 4 과제 요구사항 학습<br>Day 5 멀티 헤드 어텐션 구현 참고 | Day 4: 교재를 읽고 코드를 따라 쳐봄<br>Day 5: 교재의 `MultiHeadAttention` 코드를 읽고 과제 forward에 옮겨 봄 | Day 4: 교재 코드와 과제 docstring의 차이(`keys.T` → `transpose(-2, -1)`, mask를 밖에서 받음)를 확인하고 `pytest tests/test_attention_practice.py`로 확인<br>Day 5: 교재는 forward 안에서 score·mask·softmax를 직접 계산하지만 과제는 Day 4 함수를 호출하는 차이를 확인함. 결합할 때 교재 코드의 `transpose(1, 2)`를 빠뜨렸다가 고친 뒤 테스트 12개 통과 |
+| 교재 (『밑바닥부터 만들면서 배우는 LLM』) | Day 4 과제 요구사항 학습<br>Day 5 멀티 헤드 어텐션 구현 참고<br>Day 7 텍스트 생성 손실 계산(5.1.2) 참고 | Day 4: 교재를 읽고 코드를 따라 쳐봄<br>Day 5: 교재의 `MultiHeadAttention` 코드를 읽고 과제 forward에 옮겨 봄<br>Day 7: 교재의 손실 계산 과정(softmax → 정답 확률 → -log → 평균)을 읽고 `calc_loss_batch`를 구현함 | Day 4: 교재 코드와 과제 docstring의 차이(`keys.T` → `transpose(-2, -1)`, mask를 밖에서 받음)를 확인하고 `pytest tests/test_attention_practice.py`로 확인<br>Day 5: 교재는 forward 안에서 score·mask·softmax를 직접 계산하지만 과제는 Day 4 함수를 호출하는 차이를 확인함. 결합할 때 교재 코드의 `transpose(1, 2)`를 빠뜨렸다가 고친 뒤 테스트 12개 통과<br>Day 7: 처음엔 펼친 텐서 두 개를 반환해 테스트에서 `AttributeError`가 났고, 교재대로 cross entropy 결과(scalar)를 반환하도록 고친 뒤 테스트 28개 통과 |
 | HINTS.md (Day 4 힌트 1~2단계)                            | 점수 계산을 위한 keys 전치(`transpose(-2, -1)`), `@`의 batch 동작, mask broadcast, `masked_fill(mask, -torch.inf)` | docstring만 보고 먼저 구현함 (`keys.T`로 점곱)                    | 힌트대로 마지막 두 축만 전치하도록 고친 뒤 shape 에러가 사라진 것 확인, 테스트 10개 통과                                                          |
 
 ---
