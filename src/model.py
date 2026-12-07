@@ -116,12 +116,17 @@ class TransformerBlock(nn.Module):
 class GPTModel(nn.Module):
     def __init__(self, cfg):
         super().__init__()
+        #단어(토큰) 번호를 의미가 담긴 숫자 벡터(밀집 벡터)로 변환해 주는 조회 테이블(Lookup Table)을 생성하는 코드
         self.tok_emb = nn.Embedding(cfg["vocab_size"], cfg["emb_dim"])
+        # 문장 내에서 각 단어가 위치한 '순서(자리 번호)'를 숫자 벡터로 변환해 주는 조회 테이블(위치 임베딩, Positional Embedding)
         self.pos_emb = nn.Embedding(cfg["context_length"], cfg["emb_dim"])
         self.drop_emb = nn.Dropout(cfg["drop_rate"])
+        #문맥을 파악하고 추론하는 핵심 두뇌층(블록)을 여러겹 쌓기
         self.trf_blocks = nn.Sequential(
             *[TransformerBlock(cfg) for _ in range(cfg["n_layers"])])
+        #층 정규화 각 토큰 벡터를 평균0 분산 1로 맞춰서 값의 크기를 안정시킴(학습 안정)
         self.final_norm = LayerNorm(cfg["emb_dim"])
+        #압축된 의미 벡터를 다시 단어사전 크기로 펼쳐서 다음 점수 매기기
         self.out_head = nn.Linear(cfg["emb_dim"], cfg["vocab_size"], bias=False)
 
     def forward(self, in_idx):
@@ -136,11 +141,25 @@ class GPTModel(nn.Module):
         - 위치 인덱스는 0..T-1입니다. 입력과 같은 device에 만들어야 GPU에서 오류가 나지 않습니다.
         - logits는 softmax 전 점수입니다. loss는 train.py의 calc_loss_batch에서 계산합니다.
         """
+        B, T = in_idx.shape
+        tok_emb = self.tok_emb(in_idx)
+        pos_emb = self.pos_emb(torch.arange(T,device = in_idx.device))
+
+        x = tok_emb + pos_emb
+        x = self.drop_emb(x)
+        x = self.trf_blocks(x)
+        x = self.final_norm(x)
+        logits =self.out_head(x)
+        return logits
+        
+
+
         raise NotImplementedError("GPTModel.forward를 구현하세요.")
 
 
 def generate_text_simple(model, idx, max_new_tokens, context_size):
     """
+    텐서 출력을 텍스트로 변환하는 코드
     TODO (약 7줄): greedy 방식으로 max_new_tokens개를 이어 붙입니다.  (교재 4.7)
 
     max_new_tokens번 반복하면서:
@@ -155,4 +174,15 @@ def generate_text_simple(model, idx, max_new_tokens, context_size):
     생성 중에는 gradient가 필요 없으므로 torch.no_grad()로 감쌉니다.
     temperature/top-k를 붙인 확장판은 train.py의 generate()로 제공됩니다.
     """
+    for _ in range(max_new_tokens):
+        idx_cond = idx[:,-context_size:]
+        with torch.no_grad():
+            logits = model(idx_cond)
+        logits = logits[:,-1,:]
+        probas = torch.softmax(logits,dim =-1)
+        idx_next = torch.argmax(probas,dim =-1,keepdim =True)
+        idx = torch.cat((idx,idx_next),dim = -1)
+    return idx
+
+    
     raise NotImplementedError("generate_text_simple을 구현하세요.")
