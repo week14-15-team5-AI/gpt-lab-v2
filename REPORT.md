@@ -4,9 +4,9 @@
 
 ## 0. 반·팀원
 
-| 반  | 팀명 | 팀원 | 구현·리뷰 방식 |
-| --- | ---- | ---- | -------------- |
-|     |      |      |                |
+| 반    | 팀명 | 팀원                | 구현·리뷰 방식                                                                                              |
+| ----- | ---- | ------------------- | ----------------------------------------------------------------------------------------------------------- |
+| 302반 | 5팀  | YYJ, hyeonju, Ysb   | 구현: 각자 『밑바닥부터 만들면서 배우는 LLM』 책을 공부하며 직접 구현<br>리뷰: 팀원 코드를 서로 비교해 가장 잘 정리된 코드를 머지 |
 
 ---
 
@@ -98,6 +98,15 @@ text
 4. **tiny-batch overfit이 확인하는 것과 확인하지 못하는 것은 무엇인가?**
    같은 작은 batch를 반복 학습해서 loss가 뚜렷하게 내려가면, token shift부터 forward, loss, backward, step까지 계산 graph와 gradient가 끊기지 않고 연결되어 있다는 것을 확인할 수 있다. 하지만 그 batch를 외운 것일 뿐이라 처음 보는 데이터에서도 잘하는지는 확인하지 못한다.
 
+#### Day 8. 감성 분류 head 정리
+
+1. **문장 분류에서 마지막 non-pad token을 사용하는 이유는 무엇인가?**
+   causal attention mask 설정 때문에 마지막 토큰이 이전에 있는 모든 토큰의 데이터에 접근할 수 있어서 가장 많은 정보를 제공한다. 그래서 실제 마지막 토큰의 출력만 문장 전체를 반영한다. 오른쪽에 붙은 pad는 이 위치에서 보이지 않으므로 패딩 길이와 상관없이 같은 결과가 나온다.
+2. **out_head를 분류용 Linear로 바꾼 뒤 일부 층만 학습하는 이유는 무엇인가?**
+   out_head는 vocab_size개 점수(다음 token 예측)를 내지만, 감성 분류에는 부정/긍정 2개 점수가 필요하므로 교체한다. 새 head는 무작위로 초기화되므로 반드시 학습해야 한다. 나머지 층은 사전 학습에서 익힌 언어 지식을 보존하기 위해 동결한다. 그러면 학습할 parameter가 줄어 빠르고, 과적합이 줄어든다. 다만 마지막 블록과 final_norm은 풀어서 표현이 분류 과제에 맞게 조정되도록 한다.
+3. **사전 학습 loss와 감성 분류 loss의 목적은 어떻게 다른가?**
+   사전 학습은 모든 위치에서 다음 단어를 맞히고, 감성 분류는 문장당 한 번 2지선다를 맞혀서 특정 과제에 쓰게 만든다.
+
 ---
 
 ## 2. 핵심 구현
@@ -128,36 +137,26 @@ text
 
 **`GPTDatasetV1.__init__` 슬라이딩 윈도 루프**
 
-- 판단: 시작 위치 `i`를 `range(0, len(token_ids) - max_length, stride)`로 돌렸다. target 마지막 인덱스가 `i + max_length`이고 이 값이 `len(token_ids)`보다 작아야 하므로 `i < len(token_ids) - max_length`이다.
+- 판단: 시작 위치 `i`를 `range(0, len(token_ids) - max_length, stride)`로 돌렸다. target 마지막 인덱스 `i + max_length`가 `len(token_ids)`보다 작아야 하기 때문이다.
 - 판단: input은 `token_ids[i : i + max_length]`, target은 한 칸 뒤인 `token_ids[i + 1 : i + max_length + 1]`로 잘랐다.
-- 주의: input만 보면 `max_length`개면 되지만 target까지 만들려면 `max_length + 1`개가 필요하다. `[10, 11, 12, 13, 14]`, `max_length = 3`에서 시작 2는 target에 없는 인덱스 5가 필요해서 쓸 수 없다. 남는 토큰은 채우지 않고 버린다.
-- 주의: target 조각은 `self.target_ids`에 넣어야 한다. `input_ids`에 넣으면 `target_ids`가 비어 `__getitem__`에서 `IndexError`가 난다.
-- 주의: 이웃한 조각끼리 `max_length − stride`개 토큰이 겹친다. 길이 10, `max_length = 4`일 때 stride 4 → 2개(겹침 0), stride 2 → 3개(겹침 2), stride 1 → 6개(겹침 3).
-- 검증: 6개 통과.
+- 주의: target까지 만들려면 `max_length + 1`개가 필요하고, 남는 토큰은 채우지 않고 버린다. target 조각을 `input_ids`에 넣으면 `__getitem__`에서 `IndexError`가 난다.
+- 주의: 이웃한 조각끼리 `max_length − stride`개 토큰이 겹친다.
 
 ### 2.3 Attention (single-head, causal multi-head)
 
 **`scaled_dot_product_attention` (Day 4)**
 
-- 판단: q, k, v는 이미 `W_query`, `W_key`, `W_value`를 거친 값이므로 함수 안에서 `nn.Linear`를 다시 쓰지 않고 점곱부터 시작했다.
-- 판단: 점수는 `queries @ keys.transpose(-2, -1)`로 구했다. 마지막 두 축만 바꿔야 `(B, T, D)`와 Day 5의 `(B, H, T, D)`에서 모두 동작한다.
-- 판단: mask는 softmax 전에 `masked_fill(mask, -torch.inf)`로 적용했다. e^(-∞) = 0이라 softmax 한 번으로 가리기와 재정규화가 같이 끝난다. mask가 `None`이면 이 단계만 건너뛴다.
-- 판단: 가중치는 `softmax(attn_scores / keys.shape[-1]**0.5, dim=-1)`. D는 key의 마지막 차원이고, softmax는 key 방향(마지막 축)으로 해야 각 행(query)의 합이 1이 된다.
-- 판단: dropout은 가중합에 쓸 weight에만 적용하고, 반환하는 `attn_weights`는 dropout 전 값으로 했다.
-- 주의: 3차원 이상에서 `keys.T`는 축 순서를 전부 뒤집는다. `(B, T, D)` → `(D, T, B)`가 되어 shape 에러가 난다.
-- 주의: softmax 줄이 `if mask is not None:` 안에 들어가면 mask가 없을 때 `attn_weights`가 만들어지지 않는다. mask 적용만 if 안에 두고 softmax는 항상 실행해야 한다.
-- 주의: mask는 True인 칸을 가린다. 대각선(자기 자신)은 가리면 안 되므로 `triu(..., diagonal=1)`로 만든다.
-- 검증: 10개 통과.
+- 판단: 점수는 `queries @ keys.transpose(-2, -1)`로 구했다. 마지막 두 축만 바꿔야 `(B, T, D)`와 `(B, H, T, D)`에서 모두 동작한다.
+- 판단: mask는 softmax 전에 `masked_fill(mask, -torch.inf)`로 적용하고, `softmax(scores / D**0.5, dim=-1)`로 각 행의 합을 1로 만들었다. 반환하는 `attn_weights`는 dropout 전 값이다.
+- 주의: 3차원 이상에서 `keys.T`는 축 순서를 전부 뒤집어 shape 에러가 난다.
+- 주의: mask 적용만 `if mask is not None:` 안에 두고 softmax는 항상 실행해야 한다.
 
 **`MultiHeadAttention.forward` (Day 5)**
 
-- 판단: head 분리는 `view(B, T, H, D)` → `transpose(1, 2)`로 `(B, H, T, D)`를 만들었다. 마지막 축만 `(H, D)`로 쪼갠 뒤 head 축을 앞으로 옮겨야 token끼리 섞이지 않는다.
-- 판단: score·mask·softmax는 Day 4 함수에 맡겼다. `(B, H)`가 batch 축으로 처리되어 한 번 호출로 모든 head가 계산된다. dropout은 `self.dropout`을 넘겼다.
-- 판단: mask는 `causal_mask`가 True면 `self.mask.bool()[:T, :T]`, False면 `None`을 넘겼다.
-- 판단: head 결합은 분리의 역순인 `transpose(1, 2)` → `contiguous().view(B, T, d_out)` → `out_proj`로 했다.
-- 주의: 결합할 때 transpose 없이 바로 view하면 shape가 맞아서 에러 없이 head와 token이 섞인다.
-- 주의: `causal_mask is not None`처럼 쓰면 False도 None이 아니라서 항상 True가 된다. bool 인자는 `if causal_mask:`로 검사한다.
-- 검증: 12개 통과.
+- 판단: head 분리는 `view(B, T, H, D)` → `transpose(1, 2)`, 결합은 그 역순인 `transpose(1, 2)` → `contiguous().view(B, T, d_out)` → `out_proj`로 했다.
+- 판단: score·mask·softmax는 Day 4 함수에 맡겼다. mask는 `causal_mask`가 True면 `self.mask.bool()[:T, :T]`, False면 `None`을 넘겼다.
+- 주의: 결합할 때 transpose 없이 바로 view하면 에러 없이 head와 token이 섞인다.
+- 주의: `causal_mask is not None`은 False에서도 True가 된다. bool 인자는 `if causal_mask:`로 검사한다.
 
 ### 2.4 Block·GPT (LayerNorm, FeedForward, TransformerBlock, GPTModel, `calc_loss_batch`, generation)
 
@@ -179,7 +178,6 @@ text
 - 판단: Pre-LN 구조로 `norm → 서브층 → drop_shortcut → + shortcut`을 attention과 FFN 경로에 한 번씩 썼다. dropout은 residual을 더하기 전에 적용한다.
 - 판단: `shortcut = x`는 두 번 저장한다. 두 번째는 첫 residual을 더한 뒤의 x이다.
 - 주의: `x = self.norm2`처럼 `(x)`를 빼면 LayerNorm 모듈이 x에 들어가고, 에러는 다음 줄 Linear에서 `must be Tensor, not LayerNorm`으로 난다.
-- 검증: 13개 통과.
 
 **`GPTModel.forward` (Day 7)**
 
@@ -193,24 +191,36 @@ text
 - 판단: `max_new_tokens`번 반복하면서 `idx[:, -context_size:]`로 뒤쪽 context만 잘라 넣었다. 자르지 않으면 T가 `context_length`를 넘어 `pos_emb` 인덱스 범위를 벗어난다.
 - 판단: 다음 토큰 예측에는 마지막 위치만 필요하므로 `logits[:, -1, :]`를 썼고, `argmax(dim=-1, keepdim=True)`로 `(B, 1)` 모양을 유지해 `torch.cat(..., dim=1)`로 이어 붙였다.
 - 판단: 생성 중에는 gradient가 필요 없으므로 모델 호출을 `torch.no_grad()`로 감쌌다.
-- 주의: softmax는 순서를 바꾸지 않으므로 argmax 결과는 logits에 바로 해도 같다. 교재 흐름대로 softmax를 남겨 두었다.
 - 주의: `keepdim=True`가 없으면 `(B,)`가 되어 `cat`에서 shape 에러가 난다.
 
 **`calc_loss_batch` (Day 7)**
 
-- 판단: `model(input_batch)`로 logits `(B, T, V)`를 구한 뒤, logits는 `flatten(0, 1)`로 `(B*T, V)`, target은 `flatten()`으로 `(B*T,)`로 펼쳐 `cross_entropy`에 넣었다. B개 문장의 T개 위치가 각각 독립적인 다음 토큰 분류 문제라 펼쳐도 의미가 같다.
+- 판단: logits `(B, T, V)`는 `flatten(0, 1)`로 `(B*T, V)`, target은 `flatten()`으로 `(B*T,)`로 펼쳐 `cross_entropy`에 넣었다. 각 위치가 독립적인 다음 토큰 분류 문제라 펼쳐도 의미가 같다.
 - 판단: `train.py`에 `F` import가 없어서 `torch.nn.functional.cross_entropy`로 전체 경로를 썼다.
-- 주의: 펼칠 대상은 `input_batch`가 아니라 logits와 `target_batch`다. input은 모델에 넣는 순간 역할이 끝난다.
-- 주의: 펼친 두 텐서를 반환하면 안 되고 cross entropy 결과인 scalar를 반환해야 한다. `loss.backward()`, `loss.item()`, 테스트의 `loss.dim() == 0`이 모두 scalar를 기대한다.
-- 검증: Day 7 테스트 28개 통과.
+- 주의: 펼칠 대상은 `input_batch`가 아니라 logits와 `target_batch`다.
+- 주의: 펼친 두 텐서가 아니라 cross entropy 결과인 scalar를 반환해야 `loss.backward()`, `loss.item()`이 동작한다.
 
 ### 2.5 분류 (`prepare_for_classification`, `last_token_logits`)
+
+**`prepare_for_classification` (Day 8)**
+
+- 판단: 모든 parameter를 동결한 뒤 `out_head`를 `Linear(model.out_head.in_features, num_classes)`로 교체했다. 새 Linear는 기본값이 학습 가능이다.
+- 판단: `trf_blocks[-1]`과 `final_norm`만 다시 풀고 `model`을 반환했다.
+- 주의: 동결을 교체 뒤에 하면 새 head까지 언다. `model.parameters() = False`는 SyntaxError라서 parameter를 하나씩 설정해야 한다.
+- 주의: 교재의 `BASE_CONFIG`는 이 파일에 없어서 emb_dim은 기존 head의 `in_features`에서 읽는다.
+
+**`last_token_logits` (Day 8)**
+
+- 판단: `(input_batch != pad_token_id).sum(dim=1) - 1`로 마지막 유효 위치를 구하고, 전부 pad인 샘플의 −1은 `clamp(min=0)`으로 막았다.
+- 판단: `logits[torch.arange(logits.shape[0]), last]`로 샘플마다 한 위치를 골라 `(B, num_classes)`를 반환했다.
+- 주의: `- 1`을 빼면 pad 칸을 읽거나 인덱스 T가 범위를 벗어난다.
+- 주의: docstring의 `B`는 shape 표기일 뿐 변수가 아니다.
 
 ---
 
 ## 3. 검증 결과
 
-- 전체 테스트 결과 (`python tools/selfcheck.py --all`):
+- 전체 테스트 결과 (`python tools/selfcheck.py --all`): 84 passed in 8.43s. shape trace(SMOKE_CONFIG, batch=2, seq_len=8)에서 input ids `(2, 8)` → tok + pos `(2, 8, 64)` → trf_blocks 2개 `(2, 8, 64)` → final_norm `(2, 8, 64)` → logits `(2, 8, 300)`으로 1장 흐름과 같은 shape를 확인했다. 파라미터 수 140,160.
 - 초기 loss와 `ln(vocab_size)` 비교: 5.388 vs ln(200) = 5.298 (차이 0.09, vocab_size=200 테스트 설정, batch (4, 16)). 거의 균등분포로 찍고 있어 loss 계산이 정상이다.
 - causal mask 확인 (mask 적용 전·후 attention matrix, 미래 token 변경 실험): `MultiHeadAttention(d_in=8, d_out=8, num_heads=2)`, T=4, head 0 기준
   - mask 적용 전: 첫 행 `[0.03, 0.11, 0.37, 0.49]`처럼 모든 칸에 값이 있어 미래 token도 본다.
@@ -251,6 +261,7 @@ text
 | (Day 5 head 결합) 처음 `view(B, T, D)`로 썼을 때는 원소 개수가 맞지 않아 RuntimeError가 날 상황이었고, `view(B, T, d_out)`으로 고친 뒤에는 에러 없이 결과만 틀림 | `context_vec` (B=1, H=2, T=2, D=1), 값 head1: [a, b], head2: [c, d] | 기대는 token0: [a, c], token1: [b, d]인데 `(B, H, T, D)`를 바로 view하면 token0: [a, b], token1: [c, d]. 한 token 자리에 같은 head의 여러 token 값이 들어감 (head와 token이 섞임) | 결합은 분리(`view` 다음 `transpose`)의 역순이어야 하는데 `transpose(1, 2)`를 빠뜨림. 교재는 이 transpose를 attention 계산 줄 끝에 붙여 두어서 옮길 때 놓침 | `transpose(1, 2).contiguous().view(B, T, d_out)` 순서로 고친 뒤 테스트 12개 통과 |
 | (Day 7 `GPTModel.forward`) `TypeError: arange() received an invalid combination of arguments - got (torch.Size, ...)` | `in_idx` (B, T) | `seq_len`에 숫자 T가 아니라 `torch.Size([B, T])` 전체가 들어감 | 안 쓰는 `batch_size`를 지우면서 `seq_len = in_idx.shape`가 되어 shape를 풀어 받지 못함 | `batch_size, seq_len = in_idx.shape`로 되돌림 |
 | (Day 7 `calc_loss_batch`) `AttributeError: 'tuple' object has no attribute 'dim'` | `x, y = randint(0, 200, (2, 8))` | 반환값이 scalar loss가 아니라 `(logits_flat, targets_flat)` 튜플 | 펼치기까지만 하고 cross entropy로 채점하지 않음. `backward()`·`.item()`은 scalar가 필요함 | `torch.nn.functional.cross_entropy(logits_flat, targets_flat)` 결과(scalar)를 반환 → 테스트 28개 통과 |
+| (Day 8 `last_token_logits`) 코드 검토에서 발견: 에러 없이 pad 칸을 읽거나 `IndexError` | `[[512, 88, 0, 0], [45, 610, 233, 19]]` | non-pad 개수 `[2, 4]`를 그대로 인덱스로 씀. 1번째 행은 pad 칸(2)을 읽고, 2번째 행은 인덱스 4가 T=4 범위를 벗어남 | 개수와 인덱스가 1 차이 난다는 점을 놓침 | `sum(dim=1) - 1` → `[1, 3]`. 전부 pad인 샘플의 −1은 `clamp(min=0)`으로 0이 되게 함 |
 
 ---
 
@@ -263,12 +274,17 @@ AI 사용 자체는 감점 사유가 아닙니다. 사용 사실과 검증 과�
 | AI (Claude)                                              | Day 1·4 selfcheck 답 피드백, Day 4 개념 질문(점곱, softmax, 문맥 벡터, QKV, causal mask, dropout)                  | 교재(1장, 3.1~3.5.1)를 먼저 읽고 내 말로 답하거나 정리해서 질문함 | 틀린 부분은 교재를 다시 읽고 고쳐서 재답변함. Day 4는 T=3 예제를 손으로 계산해 테스트 기대값과 비교                                               |
 | 교재 (『밑바닥부터 만들면서 배우는 LLM』) | Day 4 과제 요구사항 학습<br>Day 5 멀티 헤드 어텐션 구현 참고<br>Day 7 텍스트 생성 손실 계산(5.1.2) 참고 | Day 4: 교재를 읽고 코드를 따라 쳐봄<br>Day 5: 교재의 `MultiHeadAttention` 코드를 읽고 과제 forward에 옮겨 봄<br>Day 7: 교재의 손실 계산 과정(softmax → 정답 확률 → -log → 평균)을 읽고 `calc_loss_batch`를 구현함 | Day 4: 교재 코드와 과제 docstring의 차이(`keys.T` → `transpose(-2, -1)`, mask를 밖에서 받음)를 확인하고 `pytest tests/test_attention_practice.py`로 확인<br>Day 5: 교재는 forward 안에서 score·mask·softmax를 직접 계산하지만 과제는 Day 4 함수를 호출하는 차이를 확인함. 결합할 때 교재 코드의 `transpose(1, 2)`를 빠뜨렸다가 고친 뒤 테스트 12개 통과<br>Day 7: 처음엔 펼친 텐서 두 개를 반환해 테스트에서 `AttributeError`가 났고, 교재대로 cross entropy 결과(scalar)를 반환하도록 고친 뒤 테스트 28개 통과 |
 | HINTS.md (Day 4 힌트 1~2단계)                            | 점수 계산을 위한 keys 전치(`transpose(-2, -1)`), `@`의 batch 동작, mask broadcast, `masked_fill(mask, -torch.inf)` | docstring만 보고 먼저 구현함 (`keys.T`로 점곱)                    | 힌트대로 마지막 두 축만 전치하도록 고친 뒤 shape 에러가 사라진 것 확인, 테스트 10개 통과                                                          |
+| HINTS.md (Day 8 힌트 2단계) | `last_token_logits`의 마지막 유효 위치 계산: `(input_batch != pad_token_id).sum(dim=1) - 1`로 non-pad 개수에서 1을 빼고, 전부 pad인 샘플의 −1은 `clamp(min=0)`으로 막기 | docstring만 보고 먼저 구현함 (코드 6-4 `SpamDataset`의 `max_length is None` 패턴을 가져와 `self`를 쓰는 바람에 `NameError`) | 힌트의 `torch.arange(B, ...)`를 그대로 옮겨 `NameError: B`가 났고, `logits.shape[0]`으로 고친 뒤 테스트 통과 |
 
 ---
 
 ## 7. 회고
 
-- 이해한 개념: 정규식(공백) 토큰화는 띄어쓰기와 조사에 따라 같은 말도 다른 토큰이 되어 어휘사전이 커지고, 사전에 없는 단어는 알 수 없는 단어로 처리되어 정보가 사라진다.
-  BPE는 자주 나오는 조각을 토큰으로 합치고 처음 보는 단어도 바이트 단위로 쪼개 표현할 수 있어서 이 문제를 줄인다.
+- 이해한 개념:
+  1. 정규식(공백) 토큰화는 띄어쓰기와 조사에 따라 같은 말도 다른 토큰이 되어 어휘사전이 커지고, 사전에 없는 단어는 알 수 없는 단어로 처리되어 정보가 사라진다. BPE는 자주 나오는 조각을 토큰으로 합치고 처음 보는 단어도 바이트 단위로 쪼개 표현할 수 있어서 이 문제를 줄인다.
+  2. 같은 backbone이라도 out_head만 바꾸면 "다음 token 예측"에서 "문장 분류"로 과제가 바뀐다. causal 구조 때문에 문장 전체를 본 위치는 실제 마지막 token뿐이라, 오른쪽 padding이 있으면 `[:, -1]`이 아니라 마지막 non-pad 위치를 골라야 한다.
 - 남은 질문:
-- 다시 구현할 때 확인할 것: head 분리와 결합은 서로 역순이다. 분리는 `view(B, T, H, D)` → `transpose(1, 2)`, 결합은 `transpose(1, 2)` → `contiguous().view(B, T, d_out)`. `view`는 token 축 T가 head 축 H보다 앞에 있을 때만 쓴다. 순서가 틀려도 shape가 맞으면 에러가 안 나므로 결과를 꼭 확인한다.
+  1. train과 validation의 차이가 작으면 무조건 좋은 걸까?
+  2. 이번 과제처럼 대부분의 층을 동결한 상태에서도 dropout이 효과가 있을까?
+- 다시 구현할 때 확인할 것:
+  1. head 분리와 결합은 서로 역순이다. 분리는 `view(B, T, H, D)` → `transpose(1, 2)`, 결합은 `transpose(1, 2)` → `contiguous().view(B, T, d_out)`. `view`는 token 축 T가 head 축 H보다 앞에 있을 때만 쓴다. 순서가 틀려도 shape가 맞으면 에러가 안 나므로 결과를 꼭 확인한다.

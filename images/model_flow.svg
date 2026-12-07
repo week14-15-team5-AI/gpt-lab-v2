@@ -1,0 +1,141 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="1430" viewBox="0 0 1120 1430" font-family="'Apple SD Gothic Neo','Noto Sans KR',sans-serif">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#222"/>
+    </marker>
+    <marker id="arrB" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#c0392b"/>
+    </marker>
+    <style>
+      .box { fill:#fff; stroke:#222; stroke-width:1.5; }
+      .t { font-size:16px; fill:#111; text-anchor:middle; }
+      .s { font-size:12px; fill:#555; text-anchor:middle; }
+      .shape { font-family:Menlo,monospace; font-size:14px; fill:#1f4e79; }
+      .note { font-size:13px; fill:#444; }
+      .ln { stroke:#222; stroke-width:1.5; fill:none; }
+      .cls { stroke:#c0392b; stroke-width:1.5; fill:none; stroke-dasharray:6 4; }
+      .head { font-size:15px; font-weight:bold; text-anchor:middle; }
+    </style>
+  </defs>
+
+  <rect width="1120" height="1430" fill="#fff"/>
+  <text x="560" y="42" class="t" style="font-size:22px;font-weight:bold">mini GPT 전체 흐름 (아래에서 위로)</text>
+
+  <!-- ===== 위쪽 출력: 사전 학습 / 생성 ===== -->
+  <text x="450" y="112" class="head" fill="#1f4e79">Day 7 · 사전 학습 / 생성</text>
+  <rect x="250" y="126" width="400" height="48" rx="8" class="box"/>
+  <text x="450" y="146" class="t">cross entropy loss (target과 비교)</text>
+  <text x="450" y="165" class="s">또는 다음 token 생성: logits[:, -1, :].argmax → 이어 붙이기</text>
+  <rect x="330" y="216" width="240" height="36" rx="8" class="box"/>
+  <text x="450" y="239" class="t">logits  (B, T, V)</text>
+  <line x1="450" y1="216" x2="450" y2="176" class="ln" marker-end="url(#arr)"/>
+
+  <!-- ===== 위쪽 출력: 감성 분류 ===== -->
+  <text x="940" y="112" class="head" fill="#c0392b">Day 8 · 감성 분류</text>
+  <rect x="790" y="126" width="300" height="48" rx="8" class="box" style="stroke:#c0392b"/>
+  <text x="940" y="146" class="t">cross entropy loss</text>
+  <text x="940" y="165" class="s">정답 레이블 (B,)  부정 0 / 긍정 1</text>
+  <rect x="790" y="210" width="300" height="48" rx="8" class="box" style="stroke:#c0392b"/>
+  <text x="940" y="230" class="t">마지막 non-pad 위치 logits</text>
+  <text x="940" y="249" class="s">(B, T, 2) → (B, 2)  · 오른쪽 pad는 건너뜀</text>
+  <line x1="940" y1="210" x2="940" y2="176" class="cls" marker-end="url(#arrB)"/>
+  <rect x="790" y="318" width="300" height="48" rx="8" class="box" style="stroke:#c0392b"/>
+  <text x="940" y="338" class="t">out_head 교체: Linear(C, 2)</text>
+  <text x="940" y="357" class="s">새 head + 마지막 block + final_norm만 학습</text>
+  <line x1="940" y1="318" x2="940" y2="260" class="cls" marker-end="url(#arrB)"/>
+  <path d="M580,417 L940,417 L940,368" class="cls" marker-end="url(#arrB)"/>
+
+  <!-- ===== GPTModel 회색 박스 ===== -->
+  <rect x="170" y="272" width="560" height="910" rx="24" fill="#e3e3e3" stroke="#555" stroke-width="1.5"/>
+  <text x="192" y="304" style="font-size:20px;font-weight:bold" fill="#222">GPTModel</text>
+
+  <rect x="320" y="320" width="260" height="36" rx="8" class="box"/>
+  <text x="450" y="343" class="t">out_head  Linear(C → V)</text>
+  <line x1="450" y1="320" x2="450" y2="254" class="ln" marker-end="url(#arr)"/>
+
+  <rect x="320" y="400" width="260" height="36" rx="8" class="box"/>
+  <text x="450" y="423" class="t">Final LayerNorm (final_norm)</text>
+  <line x1="450" y1="400" x2="450" y2="358" class="ln" marker-end="url(#arr)"/>
+
+  <!-- ===== TransformerBlock 파란 박스 ===== -->
+  <rect x="230" y="465" width="440" height="495" rx="22" fill="#a9bccb" stroke="#4d6577" stroke-width="1.5"/>
+  <text x="246" y="490" style="font-size:15px;font-weight:bold" fill="#1d2f3d">TransformerBlock</text>
+  <line x1="450" y1="483" x2="450" y2="438" class="ln" marker-end="url(#arr)"/>
+
+  <!-- 두 번째 residual: FFN 경로 -->
+  <circle cx="450" cy="495" r="12" fill="#fff" stroke="#222" stroke-width="1.5"/>
+  <text x="450" y="501" class="t" style="font-size:18px">+</text>
+  <rect x="330" y="530" width="240" height="34" rx="8" class="box"/>
+  <text x="450" y="552" class="t">Dropout (drop_shortcut)</text>
+  <line x1="450" y1="530" x2="450" y2="509" class="ln" marker-end="url(#arr)"/>
+  <rect x="310" y="590" width="280" height="38" rx="8" fill="#dcdcdc" stroke="#222" stroke-width="1.5"/>
+  <text x="450" y="614" class="t">FeedForward  C → 4C → C (GELU)</text>
+  <line x1="450" y1="590" x2="450" y2="566" class="ln" marker-end="url(#arr)"/>
+  <rect x="330" y="655" width="240" height="34" rx="8" class="box"/>
+  <text x="450" y="677" class="t">LayerNorm 2 (norm2)</text>
+  <line x1="450" y1="655" x2="450" y2="630" class="ln" marker-end="url(#arr)"/>
+  <path d="M450,705 L640,705 L640,495 L464,495" class="ln" marker-end="url(#arr)"/>
+
+  <!-- 첫 번째 residual: attention 경로 -->
+  <circle cx="450" cy="728" r="12" fill="#fff" stroke="#222" stroke-width="1.5"/>
+  <text x="450" y="734" class="t" style="font-size:18px">+</text>
+  <line x1="450" y1="716" x2="450" y2="691" class="ln" marker-end="url(#arr)"/>
+  <rect x="330" y="760" width="240" height="34" rx="8" class="box"/>
+  <text x="450" y="782" class="t">Dropout (drop_shortcut)</text>
+  <line x1="450" y1="760" x2="450" y2="742" class="ln" marker-end="url(#arr)"/>
+  <rect x="310" y="818" width="280" height="52" rx="8" fill="#4a4a4a" stroke="#222" stroke-width="1.5"/>
+  <text x="450" y="841" class="t" style="fill:#fff">Causal multi-head attention</text>
+  <text x="450" y="860" class="s" style="fill:#ddd">Q·K·V를 H개 head로 나눔 · 미래 token 가림</text>
+  <line x1="450" y1="818" x2="450" y2="796" class="ln" marker-end="url(#arr)"/>
+  <rect x="330" y="900" width="240" height="34" rx="8" class="box"/>
+  <text x="450" y="922" class="t">LayerNorm 1 (norm1)</text>
+  <line x1="450" y1="900" x2="450" y2="872" class="ln" marker-end="url(#arr)"/>
+  <path d="M450,948 L640,948 L640,728 L464,728" class="ln" marker-end="url(#arr)"/>
+
+  <!-- × N -->
+  <text x="120" y="720" style="font-size:26px" fill="#222" text-anchor="middle">N ×</text>
+  <text x="120" y="744" class="note" text-anchor="middle">Smoke N=2</text>
+  <path d="M215,475 Q200,475 200,500 L200,700 Q200,712 188,712 Q200,712 200,724 L200,925 Q200,950 215,950" class="ln"/>
+
+  <!-- 임베딩 -->
+  <line x1="450" y1="990" x2="450" y2="936" class="ln" marker-end="url(#arr)"/>
+  <rect x="330" y="990" width="240" height="34" rx="8" class="box"/>
+  <text x="450" y="1012" class="t">Dropout (drop_emb)</text>
+  <circle cx="450" cy="1062" r="12" fill="#fff" stroke="#222" stroke-width="1.5"/>
+  <text x="450" y="1068" class="t" style="font-size:18px">+</text>
+  <line x1="450" y1="1050" x2="450" y2="1026" class="ln" marker-end="url(#arr)"/>
+  <rect x="250" y="1100" width="190" height="36" rx="8" class="box"/>
+  <text x="345" y="1123" class="t">Token embedding</text>
+  <rect x="460" y="1100" width="190" height="36" rx="8" class="box"/>
+  <text x="555" y="1123" class="t">Position embedding</text>
+  <path d="M345,1100 L345,1062 L436,1062" class="ln" marker-end="url(#arr)"/>
+  <path d="M555,1100 L555,1062 L464,1062" class="ln" marker-end="url(#arr)"/>
+  <text x="565" y="1164" class="s" style="text-anchor:start">위치 번호 0..T-1 (arange)</text>
+  <line x1="555" y1="1172" x2="555" y2="1138" class="ln" marker-end="url(#arr)"/>
+
+  <!-- 데이터 준비 -->
+  <rect x="270" y="1206" width="360" height="36" rx="8" class="box"/>
+  <text x="450" y="1229" class="t">next-token Dataset (input, target)</text>
+  <path d="M345,1206 L345,1138" class="ln" marker-end="url(#arr)"/>
+  <rect x="270" y="1276" width="360" height="36" rx="8" class="box"/>
+  <text x="450" y="1299" class="t">byte-level BPE: UTF-8 bytes → token IDs</text>
+  <line x1="450" y1="1276" x2="450" y2="1244" class="ln" marker-end="url(#arr)"/>
+  <text x="450" y="1356" class="t" style="font-family:Menlo,monospace">text</text>
+  <line x1="450" y1="1340" x2="450" y2="1314" class="ln" marker-end="url(#arr)"/>
+
+  <!-- shape 표기 (오른쪽 열) -->
+  <text x="750" y="1229" class="shape">(B, T) / (B, T)</text>
+  <text x="750" y="1246" class="note">target = input을 한 칸 민 것</text>
+  <text x="750" y="1299" class="shape">token IDs</text>
+  <text x="750" y="1123" class="shape">(B, T, C) + (T, C)</text>
+  <text x="750" y="1067" class="shape">(B, T, C)</text>
+  <text x="750" y="840" class="shape">(B, H, T, T) → (B, T, C)</text>
+  <text x="750" y="858" class="note">attention weight → 문맥 벡터</text>
+  <text x="750" y="614" class="shape">(B, T, 4C) → (B, T, C)</text>
+  <text x="750" y="700" class="shape">(B, T, C) → (B, T, C)</text>
+  <text x="750" y="718" class="note">입출력 크기가 같아 N개 쌓을 수 있음</text>
+  <text x="750" y="455" class="note" fill="#c0392b">final_norm 출력 (B, T, C)에서 분기</text>
+
+  <!-- 범례 -->
+  <text x="560" y="1400" class="note" text-anchor="middle">B = batch, T = context 길이, C = emb_dim, H = head 수, V = vocab 크기   ·   Smoke 설정: C = 64, V = 300, N = 2, 파라미터 140,160</text>
+</svg>
