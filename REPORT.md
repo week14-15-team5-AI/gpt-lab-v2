@@ -27,6 +27,8 @@ text
 -> out_head 교체 -> 마지막 non-pad 위치 logits (B, 2)
 ```
 
+![mini GPT 전체 흐름](images/model_flow.png)
+
 설명:
 
 #### Day 1. LLM과 GPT 기본 개념 정리
