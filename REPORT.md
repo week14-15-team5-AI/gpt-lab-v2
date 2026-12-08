@@ -4,9 +4,9 @@
 
 ## 0. 반·팀원
 
-| 반    | 팀명 | 팀원                | 구현·리뷰 방식                                                                                              |
-| ----- | ---- | ------------------- | ----------------------------------------------------------------------------------------------------------- |
-| 302반 | 5팀  | YYJ, hyeonju, Ysb   | 구현: 각자 『밑바닥부터 만들면서 배우는 LLM』 책을 공부하며 직접 구현<br>리뷰: 팀원 코드를 서로 비교해 가장 잘 정리된 코드를 머지 |
+| 반    | 팀명 | 팀원              | 구현·리뷰 방식                                                                                                                    |
+| ----- | ---- | ----------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| 302반 | 5팀  | YYJ, hyeonju, Ysb | 구현: 각자 『밑바닥부터 만들면서 배우는 LLM』 책을 공부하며 직접 구현<br>리뷰: 팀원 코드를 서로 비교해 가장 잘 정리된 코드를 머지 |
 
 ---
 
@@ -236,34 +236,116 @@ text
 
 완료하지 못한 규모는 중단한 위치, 실행 환경, 확인한 결과를 기록합니다.
 
-| 규모  | vocab | context | parameter 수 | step | 실행 범위 | train loss 변화 | validation loss 변화 |
-| ----- | ----: | ------: | -----------: | ---: | --------- | --------------- | -------------------- |
-| Smoke |   300 |      32 |              |      |           |                 |                      |
-| Light |  1000 |      64 |              |      |           |                 |                      |
-| Basic |  3000 |     128 |              |      |           |                 |                      |
+|              Smoke loss curve              |              Light loss curve              |              Basic loss curve              |
+| :----------------------------------------: | :----------------------------------------: | :----------------------------------------: |
+| ![Smoke loss curve](images/smoke_loss.png) | ![Light loss curve](images/light_loss.png) | ![Basic loss curve](images/basic_loss.png) |
 
-- 실행 환경 (로컬 CPU / Colab GPU 등):
-- loss curve: (이미지 첨부)
-- 완료한 가장 큰 규모의 생성 예시 (prompt, 생성 방식, 결과):
-- 감성 분류 실행 조건 (backbone, 데이터 수, max_length, epoch):
+| 규모  | vocab | context | parameter 수 |                step | 실행 범위                          | train loss 변화 | validation loss 변화 |
+| ----- | ----: | ------: | -----------: | ------------------: | ---------------------------------- | --------------- | -------------------- |
+| Smoke |   300 |      32 |      140,160 |        67 (1 epoch) | 끝까지 실행, tokens seen 7,808     | 5.750 → 4.556   | 5.802 → 4.434        |
+| Light |  1000 |      64 |      660,224 | 800 (160 × 5 epoch) | 끝까지 실행, tokens seen 358,912   | 7.072 → 5.434   | 7.063 → 5.634        |
+| Basic |  3000 |     128 |    2,954,112 | 784 (392 × 2 epoch) | 끝까지 실행, tokens seen 1,230,848 | 8.165 → 6.743   | 8.162 → 6.790        |
+
+**Smoke, Light, Basic 비교**
+
+| 항목        | Smoke                  | Light                     | Basic                        |
+| ----------- | ---------------------- | ------------------------- | ---------------------------- |
+| 학습 텍스트 | 5천 자                 | 10만 자                   | 약 140만 자                  |
+| train / val | 270 / 55 sample        | 1,282 / 128 sample        | 6,281 / 557 sample           |
+| batch × ctx | 4 × 32                 | 8 × 64                    | 16 × 128                     |
+| 학습량      | 1 epoch, 67 step       | 5 epoch, 800 step         | 2 epoch, 784 step            |
+| tokens seen | 7,808                  | 358,912 (Smoke의 약 46배) | 1,230,848 (Light의 약 3.4배) |
+| 시작 loss   | 5.750 (ln 300 = 5.70)  | 7.072 (ln 1000 = 6.91)    | 8.165 (ln 3000 = 8.01)       |
+| 줄어든 폭   | train −1.19, val −1.37 | train −1.64, val −1.43    | train −1.42, val −1.37       |
+
+- 시작 loss는 세 규모 모두 ln(vocab_size) 근처다. vocab 크기가 다르면 맞혀야 할 선택지 수가 달라서, 마지막 loss가 Light(5.43)가 Smoke(4.56)보다 높아도 Light가 더 못한 것은 아니다. loss 값은 같은 vocab끼리만 비교한다.
+- Smoke는 평가 점이 4개이고 평가 batch가 3개(`eval_iter=3`)라 마지막에 train loss가 4.483 → 4.556으로 살짝 오르는 흔들림이 보인다. val loss는 계속 내려갔다.
+- Light는 epoch 1~2에서 loss가 6.3 근처에 머물렀다. 이때 생성 결과가 `이는이는…` 반복이라, 자주 나오는 token만 내는 단계에 잠시 멈춘 것으로 보인다. epoch 3부터 다시 내려갔다.
+- Light는 epoch 3부터 train loss가 val보다 빨리 내려가 마지막 차이가 0.2가 됐다. 같은 1,282개 sample을 5번 보면서 학습 데이터에 맞춰지기 시작한 것이다. val loss는 아직 내려가고 있으므로 과적합 전 단계다.
+- Basic은 train과 val loss가 끝까지 거의 겹친다(마지막 차이 0.05). 각 sample을 2번만 봐서 학습 데이터에 맞춰질 틈이 없었고, loss가 마지막까지 내려가고 있어 epoch를 늘리면 더 내려갈 여지가 있다.
+
+- 실행 환경 (로컬 CPU / Colab GPU 등): 로컬 CPU (Mac, `gpt-lab.ipynb`). Light 사전 학습은 encode 23.2초, 학습 총 37초. Basic은 BPE 학습, encode(922초), 사전 학습까지 약 2시간
+- loss curve: 위 Smoke / Light / Basic loss curve 그림
+- 완료한 가장 큰 규모의 생성 예시 (prompt, 생성 방식, 결과): Basic, prompt `이 영화는`, greedy 생성
+  - Ep 1 (Step 200): `이 영화는가고가 이해이해이나이 이에가고이해이해이에가고지이 …` 짧은 token 조각만 반복
+  - Ep 2 (Step 600): `이 영화는 그려다 내가 본거라의 감동을 이러가 이러가리의 감동을 영화..너무너무너무…` 띄어쓰기와 `감동을`, `영화` 같은 단어가 나오고 앞부분은 문장 모양에 가까워졌지만, 뒤에서 `너무` 반복에 빠짐
+  - 참고 Light Ep 5 (Step 700): `이 영화는거지않는 ㅇ� 정말 정말이 없는 900년대로 정말 정말. 90년전에 900년전에 90000년전에 대`
+- 감성 분류 실행 조건 (backbone, 데이터 수, max_length, epoch): Light 사전 학습 checkpoint를 backbone으로 사용. train 4,000개 / val 800개, max_length 64(Light context_length), epoch 3, batch 16, AdamW lr 5e-4. 학습 parameter 198,402 / 전체 532,482 (새 head + 마지막 block + final_norm)
 - 감성 분류 loss, 관찰 정확도, 예측 예시:
+  - loss: train 0.835 → 0.557, val 0.808 → 0.695. train은 내려갔지만 val은 0.68~0.72 사이에서 거의 그대로다. 두 class를 반반 찍을 때의 loss ln 2 = 0.693과 비슷하다.
+  - 정확도 (epoch 1 → 2 → 3): train 58.75% → 71.25% → 66.25%, val 53.44% → 54.37% → 59.69%. 평가에 batch 5개만 써서(train 80개, val 320개 sample) 값이 흔들린다.
+  - 예측 예시 5개 중 3개 정답
+
+    | 정답 | 예측 | 문장                                                   |
+    | ---- | ---- | ------------------------------------------------------ |
+    | 부정 | 긍정 | 개재미없다. 감독의 연출력의 한계                       |
+    | 긍정 | 긍정 | 이제서야 보게된 대 명작 연출미가 정말 훌륭하다!!!!!!!! |
+    | 부정 | 부정 | 소주미라클을 만들어라                                  |
+    | 긍정 | 긍정 | 귀여운 캐릭터들도 많이 나와서 보러 가야 겠어요..       |
+    | 부정 | 긍정 | 블랙 코미디가 싫어요.                                  |
+
+  - 관찰: val 정확도는 반반 찍기(50%)보다 조금 높은 수준이다. `재미없다`, `싫어요`처럼 부정 단어가 분명한 문장도 긍정으로 틀렸다. backbone이 10만 자, 5 epoch만 사전 학습해서 문장 의미를 충분히 담지 못한 것으로 보인다.
+
+### 추가 실험 Basic backbone 감성 분류
+
+Light backbone 분류의 val 정확도가 낮아서, 사전 학습을 더 많이 한 Basic backbone으로 바꾸면 나아지는지 확인했다.
+
+- 실행 조건: Light와 같은 조건(train 4,000개 / val 800개, epoch 3, batch 16, AdamW lr 5e-4)에서 backbone만 Basic 사전 학습 checkpoint로 바꿨다. max_length는 Basic context_length인 128이다. 학습 parameter 445,058 / 전체 2,378,498 (새 head + 마지막 block + final_norm)
+
+![Light vs Basic 감성 분류 loss와 정확도](images/sentiment_light_vs_basic.png)
+
+- loss: train 0.678 → 0.549, val 0.714 → 0.685. 시작 loss부터 ln 2 = 0.693 근처이고, val은 끝까지 0.67~0.76 사이에서 거의 그대로다.
+- 정확도 (epoch 1 → 2 → 3): train 61.25% → 63.75% → 77.50%, val 56.25% → 60.00% → 61.25%
+
+<table>
+<tr>
+<td valign="top">
+
+**예측 예시** (5개 중 1개 정답, Light와 같은 5문장)
+
+| 정답 | 예측 | 문장 |
+| ---- | ---- | ---- |
+| 부정 | 긍정 | 개재미없다. 감독의 연출력의 한계 |
+| 긍정 | 부정 | 이제서야 보게된 대 명작 연출미가 정말 훌륭하다!!!!!!!! |
+| 부정 | 부정 | 소주미라클을 만들어라 |
+| 긍정 | 부정 | 귀여운 캐릭터들도 많이 나와서 보러 가야 겠어요.. |
+| 부정 | 긍정 | 블랙 코미디가 싫어요. |
+
+</td>
+<td valign="top">
+
+**Light와 비교**
+
+| 항목 | Light | Basic |
+| ---- | ----: | ----: |
+| 학습 parameter | 198,402 | 445,058 |
+| val loss | 0.808 → 0.695 | 0.714 → 0.685 |
+| val 정확도 (마지막) | 59.69% | 61.25% |
+| train 정확도 (마지막) | 66.25% | 77.50% |
+| 예측 예시 5개 | 3개 정답 | 1개 정답 |
+
+</td>
+</tr>
+</table>
+
+- 관찰: val 정확도는 epoch마다 올라 Light보다 1.6%p 높지만, 평가 sample 320개 기준으로 약 5문장 차이라 우연으로도 생길 수 있는 크기다. val loss가 ln 2 근처에 머물러 모델이 여전히 거의 반반으로 예측한다. train 정확도만 77.5%로 올라 val과 16%p 벌어졌는데, 학습 parameter가 Light의 2배 이상이라 4,000개 학습 문장에 더 맞춰진 것으로 보인다. 예측 예시는 1/5로 더 나빠 보이지만 5개는 비교 근거로 너무 적다. Basic 사전 학습도 2 epoch만 해서 val loss가 6.79(ln 3000 = 8.01)에서 멈췄으므로, backbone이 아직 부정 표현을 구분할 만큼 학습되지 않은 것으로 보인다.
 
 ---
 
 ## 5. 오류와 해결
 
-| 증상 (오류 메시지)                                                                                                  | 최소 입력                                                 | 실제 tensor 상태·실패한 불변조건                                                                                            | 원인                                                                                                                                                      | 수정 후 검증                                                                                                                                                                                                         |
-| ------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| (Day 2 `get_pair_counts`) 에러 없이 `{1: 3, 2: 4, 3: 1}`처럼 숫자별 개수가 나옴                                     | `get_pair_counts([1, 2, 1, 2, 3])`                        | 기대값 `{(1, 2): 2, (2, 1): 1, (2, 3): 1}`과 다름. 키가 쌍이 아니라 숫자 하나                                               | `zip(ids, ids[1:])`이 준 쌍을 안쪽 `for`로 다시 풀어서 숫자를 하나씩 셈                                                                                   | 안쪽 `for`를 없애고 쌍 자체를 키로 `pair_count[pair] = pair_count.get(pair, 0) + 1` → `TestGetPairCounts` 통과                                                                                                       |
-| (Day 2 `merge_pair`) `IndexError: list index out of range`                                                          | `merge_pair([1, 2, 3], (7, 8), 99)`                       | 마지막 칸 `i = 2`에서 없는 `ids[3]`에 접근                                                                                  | `while i < len(ids)`는 `ids[i]`만 보장하고 `ids[i+1]`은 보장하지 않음                                                                                     | `i < len(ids) - 1 and (ids[i], ids[i+1]) == pair`로 다음 칸 확인을 비교 앞에 둠 (`and`가 앞이 거짓이면 뒤를 계산 안 함) → `TestMergePair` 통과                                                                       |
-| (Day 2 `train`) `TypeError: '<' not supported between instances of 'tuple' and 'int'`                               | `BPETokenizer(vocab_size=300).train("aaabdaaabac")`       | `max_pair`가 `(101, 101)` 같은 튜플인데 숫자 2와 비교                                                                       | `max(counts, key=...)`는 빈도가 아니라 딕셔너리 키(쌍)를 돌려줌                                                                                           | `counts[max_pair] < 2`로 그 쌍의 빈도를 꺼내서 비교                                                                                                                                                                  |
-| (Day 2 `train`) `KeyError: 260`                                                                                     | `BPETokenizer(vocab_size=300).train("aaabdaaabac")`       | 두 번째 반복에서 `ids`에는 260이 있는데 `id_to_token`에는 260 키가 없음                                                     | 처음엔 새 토큰을 사전에 등록하지 않아 사전이 안 커지고 `new_id`가 계속 260. 등록을 추가한 뒤에도 `id_to_token[new_byte] = new_id`처럼 키·값을 반대로 넣음 | `id_to_token[new_id] = new_byte`(ID → bytes), `token_to_id[new_byte] = new_id`(bytes → ID), `merges.append(max_pair)` → merge 순서 `[(101, 101), (101, 102), (260, 261)]` 확인, `pytest tests/test_bpe.py` 17개 통과 |
-| (Day 4 점곱) `RuntimeError: Expected size for first two dimensions of batch2 tensor to be: [2, 2] but got: [2, 3].` | `x = [[[1,0],[0,1],[1,1]]]` (1, 3, 2)로 `x @ x.T`         | `x.T`의 shape이 `(2, 3)` 전치가 아니라 `(2, 3, 1)`. 점수가 `(B, T, T)`가 되어야 하는데 행렬 곱 자체가 안 됨                 | `.T`는 3차원 이상에서 마지막 두 축이 아니라 축 순서를 전부 뒤집음 (`(B, T, D)` → `(D, T, B)`)                                                             | `queries @ keys.transpose(-2, -1)`로 마지막 두 축만 전치 → shape 에러 사라짐                                                                                                                                         |
-| (Day 4) `ValueError: too many values to unpack (expected 2)`                                                        | 테스트의 `out, w = scaled_dot_product_attention(q, k, v)` | 반환값이 하나라 `(context_vec, attn_weights)` 두 개로 못 나눔. 그 하나도 `masked / attn_weights`(나누기)라 문맥 벡터가 아님 | 문맥 벡터를 values 가중합이 아니라 나누기로 계산했고, 반환을 튜플로 하지 않음                                                                             | `return used @ values, attn_weights`로 가중합과 dropout 전 weight를 함께 반환. softmax 축도 `dim=1` → `dim=-1`로 수정                                                                                                |
-| (Day 5 head 결합) 처음 `view(B, T, D)`로 썼을 때는 원소 개수가 맞지 않아 RuntimeError가 날 상황이었고, `view(B, T, d_out)`으로 고친 뒤에는 에러 없이 결과만 틀림 | `context_vec` (B=1, H=2, T=2, D=1), 값 head1: [a, b], head2: [c, d] | 기대는 token0: [a, c], token1: [b, d]인데 `(B, H, T, D)`를 바로 view하면 token0: [a, b], token1: [c, d]. 한 token 자리에 같은 head의 여러 token 값이 들어감 (head와 token이 섞임) | 결합은 분리(`view` 다음 `transpose`)의 역순이어야 하는데 `transpose(1, 2)`를 빠뜨림. 교재는 이 transpose를 attention 계산 줄 끝에 붙여 두어서 옮길 때 놓침 | `transpose(1, 2).contiguous().view(B, T, d_out)` 순서로 고친 뒤 테스트 12개 통과 |
-| (Day 7 `GPTModel.forward`) `TypeError: arange() received an invalid combination of arguments - got (torch.Size, ...)` | `in_idx` (B, T) | `seq_len`에 숫자 T가 아니라 `torch.Size([B, T])` 전체가 들어감 | 안 쓰는 `batch_size`를 지우면서 `seq_len = in_idx.shape`가 되어 shape를 풀어 받지 못함 | `batch_size, seq_len = in_idx.shape`로 되돌림 |
-| (Day 7 `calc_loss_batch`) `AttributeError: 'tuple' object has no attribute 'dim'` | `x, y = randint(0, 200, (2, 8))` | 반환값이 scalar loss가 아니라 `(logits_flat, targets_flat)` 튜플 | 펼치기까지만 하고 cross entropy로 채점하지 않음. `backward()`·`.item()`은 scalar가 필요함 | `torch.nn.functional.cross_entropy(logits_flat, targets_flat)` 결과(scalar)를 반환 → 테스트 28개 통과 |
-| (Day 8 `last_token_logits`) 코드 검토에서 발견: 에러 없이 pad 칸을 읽거나 `IndexError` | `[[512, 88, 0, 0], [45, 610, 233, 19]]` | non-pad 개수 `[2, 4]`를 그대로 인덱스로 씀. 1번째 행은 pad 칸(2)을 읽고, 2번째 행은 인덱스 4가 T=4 범위를 벗어남 | 개수와 인덱스가 1 차이 난다는 점을 놓침 | `sum(dim=1) - 1` → `[1, 3]`. 전부 pad인 샘플의 −1은 `clamp(min=0)`으로 0이 되게 함 |
+| 증상 (오류 메시지)                                                                                                                                               | 최소 입력                                                           | 실제 tensor 상태·실패한 불변조건                                                                                                                                                  | 원인                                                                                                                                                       | 수정 후 검증                                                                                                                                                                                                         |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| (Day 2 `get_pair_counts`) 에러 없이 `{1: 3, 2: 4, 3: 1}`처럼 숫자별 개수가 나옴                                                                                  | `get_pair_counts([1, 2, 1, 2, 3])`                                  | 기대값 `{(1, 2): 2, (2, 1): 1, (2, 3): 1}`과 다름. 키가 쌍이 아니라 숫자 하나                                                                                                     | `zip(ids, ids[1:])`이 준 쌍을 안쪽 `for`로 다시 풀어서 숫자를 하나씩 셈                                                                                    | 안쪽 `for`를 없애고 쌍 자체를 키로 `pair_count[pair] = pair_count.get(pair, 0) + 1` → `TestGetPairCounts` 통과                                                                                                       |
+| (Day 2 `merge_pair`) `IndexError: list index out of range`                                                                                                       | `merge_pair([1, 2, 3], (7, 8), 99)`                                 | 마지막 칸 `i = 2`에서 없는 `ids[3]`에 접근                                                                                                                                        | `while i < len(ids)`는 `ids[i]`만 보장하고 `ids[i+1]`은 보장하지 않음                                                                                      | `i < len(ids) - 1 and (ids[i], ids[i+1]) == pair`로 다음 칸 확인을 비교 앞에 둠 (`and`가 앞이 거짓이면 뒤를 계산 안 함) → `TestMergePair` 통과                                                                       |
+| (Day 2 `train`) `TypeError: '<' not supported between instances of 'tuple' and 'int'`                                                                            | `BPETokenizer(vocab_size=300).train("aaabdaaabac")`                 | `max_pair`가 `(101, 101)` 같은 튜플인데 숫자 2와 비교                                                                                                                             | `max(counts, key=...)`는 빈도가 아니라 딕셔너리 키(쌍)를 돌려줌                                                                                            | `counts[max_pair] < 2`로 그 쌍의 빈도를 꺼내서 비교                                                                                                                                                                  |
+| (Day 2 `train`) `KeyError: 260`                                                                                                                                  | `BPETokenizer(vocab_size=300).train("aaabdaaabac")`                 | 두 번째 반복에서 `ids`에는 260이 있는데 `id_to_token`에는 260 키가 없음                                                                                                           | 처음엔 새 토큰을 사전에 등록하지 않아 사전이 안 커지고 `new_id`가 계속 260. 등록을 추가한 뒤에도 `id_to_token[new_byte] = new_id`처럼 키·값을 반대로 넣음  | `id_to_token[new_id] = new_byte`(ID → bytes), `token_to_id[new_byte] = new_id`(bytes → ID), `merges.append(max_pair)` → merge 순서 `[(101, 101), (101, 102), (260, 261)]` 확인, `pytest tests/test_bpe.py` 17개 통과 |
+| (Day 4 점곱) `RuntimeError: Expected size for first two dimensions of batch2 tensor to be: [2, 2] but got: [2, 3].`                                              | `x = [[[1,0],[0,1],[1,1]]]` (1, 3, 2)로 `x @ x.T`                   | `x.T`의 shape이 `(2, 3)` 전치가 아니라 `(2, 3, 1)`. 점수가 `(B, T, T)`가 되어야 하는데 행렬 곱 자체가 안 됨                                                                       | `.T`는 3차원 이상에서 마지막 두 축이 아니라 축 순서를 전부 뒤집음 (`(B, T, D)` → `(D, T, B)`)                                                              | `queries @ keys.transpose(-2, -1)`로 마지막 두 축만 전치 → shape 에러 사라짐                                                                                                                                         |
+| (Day 4) `ValueError: too many values to unpack (expected 2)`                                                                                                     | 테스트의 `out, w = scaled_dot_product_attention(q, k, v)`           | 반환값이 하나라 `(context_vec, attn_weights)` 두 개로 못 나눔. 그 하나도 `masked / attn_weights`(나누기)라 문맥 벡터가 아님                                                       | 문맥 벡터를 values 가중합이 아니라 나누기로 계산했고, 반환을 튜플로 하지 않음                                                                              | `return used @ values, attn_weights`로 가중합과 dropout 전 weight를 함께 반환. softmax 축도 `dim=1` → `dim=-1`로 수정                                                                                                |
+| (Day 5 head 결합) 처음 `view(B, T, D)`로 썼을 때는 원소 개수가 맞지 않아 RuntimeError가 날 상황이었고, `view(B, T, d_out)`으로 고친 뒤에는 에러 없이 결과만 틀림 | `context_vec` (B=1, H=2, T=2, D=1), 값 head1: [a, b], head2: [c, d] | 기대는 token0: [a, c], token1: [b, d]인데 `(B, H, T, D)`를 바로 view하면 token0: [a, b], token1: [c, d]. 한 token 자리에 같은 head의 여러 token 값이 들어감 (head와 token이 섞임) | 결합은 분리(`view` 다음 `transpose`)의 역순이어야 하는데 `transpose(1, 2)`를 빠뜨림. 교재는 이 transpose를 attention 계산 줄 끝에 붙여 두어서 옮길 때 놓침 | `transpose(1, 2).contiguous().view(B, T, d_out)` 순서로 고친 뒤 테스트 12개 통과                                                                                                                                     |
+| (Day 7 `GPTModel.forward`) `TypeError: arange() received an invalid combination of arguments - got (torch.Size, ...)`                                            | `in_idx` (B, T)                                                     | `seq_len`에 숫자 T가 아니라 `torch.Size([B, T])` 전체가 들어감                                                                                                                    | 안 쓰는 `batch_size`를 지우면서 `seq_len = in_idx.shape`가 되어 shape를 풀어 받지 못함                                                                     | `batch_size, seq_len = in_idx.shape`로 되돌림                                                                                                                                                                        |
+| (Day 7 `calc_loss_batch`) `AttributeError: 'tuple' object has no attribute 'dim'`                                                                                | `x, y = randint(0, 200, (2, 8))`                                    | 반환값이 scalar loss가 아니라 `(logits_flat, targets_flat)` 튜플                                                                                                                  | 펼치기까지만 하고 cross entropy로 채점하지 않음. `backward()`·`.item()`은 scalar가 필요함                                                                  | `torch.nn.functional.cross_entropy(logits_flat, targets_flat)` 결과(scalar)를 반환 → 테스트 28개 통과                                                                                                                |
+| (Day 8 `last_token_logits`) 코드 검토에서 발견: 에러 없이 pad 칸을 읽거나 `IndexError`                                                                           | `[[512, 88, 0, 0], [45, 610, 233, 19]]`                             | non-pad 개수 `[2, 4]`를 그대로 인덱스로 씀. 1번째 행은 pad 칸(2)을 읽고, 2번째 행은 인덱스 4가 T=4 범위를 벗어남                                                                  | 개수와 인덱스가 1 차이 난다는 점을 놓침                                                                                                                    | `sum(dim=1) - 1` → `[1, 3]`. 전부 pad인 샘플의 −1은 `clamp(min=0)`으로 0이 되게 함                                                                                                                                   |
 
 ---
 
@@ -271,12 +353,12 @@ text
 
 AI 사용 자체는 감점 사유가 아닙니다. 사용 사실과 검증 과정을 기록합니다.
 
-| 출처 (교재 / HINTS.md 단계 / 동료 / AI)                  | 질문·참고 내용                                                                                                     | 먼저 시도한 것                                                    | 직접 검증한 방법                                                                                                                                  |
-| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| AI (Claude)                                              | Day 1·4 selfcheck 답 피드백, Day 4 개념 질문(점곱, softmax, 문맥 벡터, QKV, causal mask, dropout)                  | 교재(1장, 3.1~3.5.1)를 먼저 읽고 내 말로 답하거나 정리해서 질문함 | 틀린 부분은 교재를 다시 읽고 고쳐서 재답변함. Day 4는 T=3 예제를 손으로 계산해 테스트 기대값과 비교                                               |
-| 교재 (『밑바닥부터 만들면서 배우는 LLM』) | Day 4 과제 요구사항 학습<br>Day 5 멀티 헤드 어텐션 구현 참고<br>Day 7 텍스트 생성 손실 계산(5.1.2) 참고 | Day 4: 교재를 읽고 코드를 따라 쳐봄<br>Day 5: 교재의 `MultiHeadAttention` 코드를 읽고 과제 forward에 옮겨 봄<br>Day 7: 교재의 손실 계산 과정(softmax → 정답 확률 → -log → 평균)을 읽고 `calc_loss_batch`를 구현함 | Day 4: 교재 코드와 과제 docstring의 차이(`keys.T` → `transpose(-2, -1)`, mask를 밖에서 받음)를 확인하고 `pytest tests/test_attention_practice.py`로 확인<br>Day 5: 교재는 forward 안에서 score·mask·softmax를 직접 계산하지만 과제는 Day 4 함수를 호출하는 차이를 확인함. 결합할 때 교재 코드의 `transpose(1, 2)`를 빠뜨렸다가 고친 뒤 테스트 12개 통과<br>Day 7: 처음엔 펼친 텐서 두 개를 반환해 테스트에서 `AttributeError`가 났고, 교재대로 cross entropy 결과(scalar)를 반환하도록 고친 뒤 테스트 28개 통과 |
-| HINTS.md (Day 4 힌트 1~2단계)                            | 점수 계산을 위한 keys 전치(`transpose(-2, -1)`), `@`의 batch 동작, mask broadcast, `masked_fill(mask, -torch.inf)` | docstring만 보고 먼저 구현함 (`keys.T`로 점곱)                    | 힌트대로 마지막 두 축만 전치하도록 고친 뒤 shape 에러가 사라진 것 확인, 테스트 10개 통과                                                          |
-| HINTS.md (Day 8 힌트 2단계) | `last_token_logits`의 마지막 유효 위치 계산: `(input_batch != pad_token_id).sum(dim=1) - 1`로 non-pad 개수에서 1을 빼고, 전부 pad인 샘플의 −1은 `clamp(min=0)`으로 막기 | docstring만 보고 먼저 구현함 (코드 6-4 `SpamDataset`의 `max_length is None` 패턴을 가져와 `self`를 쓰는 바람에 `NameError`) | 힌트의 `torch.arange(B, ...)`를 그대로 옮겨 `NameError: B`가 났고, `logits.shape[0]`으로 고친 뒤 테스트 통과 |
+| 출처 (교재 / HINTS.md 단계 / 동료 / AI)   | 질문·참고 내용                                                                                                                                                          | 먼저 시도한 것                                                                                                                                                                                                    | 직접 검증한 방법                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| AI (Claude)                               | Day 1·4 selfcheck 답 피드백, Day 4 개념 질문(점곱, softmax, 문맥 벡터, QKV, causal mask, dropout)                                                                       | 교재(1장, 3.1~3.5.1)를 먼저 읽고 내 말로 답하거나 정리해서 질문함                                                                                                                                                 | 틀린 부분은 교재를 다시 읽고 고쳐서 재답변함. Day 4는 T=3 예제를 손으로 계산해 테스트 기대값과 비교                                                                                                                                                                                                                                                                                                                                                                                                             |
+| 교재 (『밑바닥부터 만들면서 배우는 LLM』) | Day 4 과제 요구사항 학습<br>Day 5 멀티 헤드 어텐션 구현 참고<br>Day 7 텍스트 생성 손실 계산(5.1.2) 참고                                                                 | Day 4: 교재를 읽고 코드를 따라 쳐봄<br>Day 5: 교재의 `MultiHeadAttention` 코드를 읽고 과제 forward에 옮겨 봄<br>Day 7: 교재의 손실 계산 과정(softmax → 정답 확률 → -log → 평균)을 읽고 `calc_loss_batch`를 구현함 | Day 4: 교재 코드와 과제 docstring의 차이(`keys.T` → `transpose(-2, -1)`, mask를 밖에서 받음)를 확인하고 `pytest tests/test_attention_practice.py`로 확인<br>Day 5: 교재는 forward 안에서 score·mask·softmax를 직접 계산하지만 과제는 Day 4 함수를 호출하는 차이를 확인함. 결합할 때 교재 코드의 `transpose(1, 2)`를 빠뜨렸다가 고친 뒤 테스트 12개 통과<br>Day 7: 처음엔 펼친 텐서 두 개를 반환해 테스트에서 `AttributeError`가 났고, 교재대로 cross entropy 결과(scalar)를 반환하도록 고친 뒤 테스트 28개 통과 |
+| HINTS.md (Day 4 힌트 1~2단계)             | 점수 계산을 위한 keys 전치(`transpose(-2, -1)`), `@`의 batch 동작, mask broadcast, `masked_fill(mask, -torch.inf)`                                                      | docstring만 보고 먼저 구현함 (`keys.T`로 점곱)                                                                                                                                                                    | 힌트대로 마지막 두 축만 전치하도록 고친 뒤 shape 에러가 사라진 것 확인, 테스트 10개 통과                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| HINTS.md (Day 8 힌트 2단계)               | `last_token_logits`의 마지막 유효 위치 계산: `(input_batch != pad_token_id).sum(dim=1) - 1`로 non-pad 개수에서 1을 빼고, 전부 pad인 샘플의 −1은 `clamp(min=0)`으로 막기 | docstring만 보고 먼저 구현함 (코드 6-4 `SpamDataset`의 `max_length is None` 패턴을 가져와 `self`를 쓰는 바람에 `NameError`)                                                                                       | 힌트의 `torch.arange(B, ...)`를 그대로 옮겨 `NameError: B`가 났고, `logits.shape[0]`으로 고친 뒤 테스트 통과                                                                                                                                                                                                                                                                                                                                                                                                    |
 
 ---
 
