@@ -101,13 +101,7 @@ text
 
 완료하지 못한 규모는 중단한 위치, 실행 환경, 확인한 결과를 기록합니다.
 
-| 규모 | vocab | context | parameter 수 | step | 실행 범위 | train loss 변화 | validation loss 변화 |
-|---|---:|---:|---:|---:|---|---|---|
-| Smoke | 300 | 32 | | | | | |
-| Light | 1000 | 64 | | | | | |
-| Basic | 3000 | 128 | | | | | |
-
-| 규모 | vocab | context | 파라미터 | 전체 학습 step | 실행 범위 | Train loss | Validation loss |
+| 규모 | vocab | context | parameter 수 | step | 실행 범위 | Train loss 변화 | Validation loss 변화 |
 |---|---:|---:|---:|---:|---|---|---|
 | Smoke | 300 | 32 | 140,160 | 67 | 1 epoch, 67 step/epoch | 5.750 → 4.556 | 5.802 → 4.434 |
 | Light | 1,000 | 64 | 660,224 | 800 | 5 epoch, 160 step/epoch | 7.094 → 5.456 | 7.063 → 5.630 |
