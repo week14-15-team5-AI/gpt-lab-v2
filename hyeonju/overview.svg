@@ -1,0 +1,129 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1360" viewBox="0 0 1200 1360" xmlns:c2pa="http://c2pa.org/manifest">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#94a3b8"/>
+    </marker>
+    <style>
+      .t  { font-family: 'Noto Sans CJK KR','Apple SD Gothic Neo','Malgun Gothic',sans-serif; fill:#1e293b; }
+      .h  { font-size: 22px; font-weight: 700; }
+      .d  { font-size: 16px; fill:#4b5563; }
+      .s  { font-family: 'Menlo','DejaVu Sans Mono',monospace; font-size: 17px; fill:#475569; font-weight:700; }
+      .tag{ font-size: 13px; font-weight: 600; fill:#475569; }
+      .sm { font-size: 15px; fill:#374151; }
+      .box{ fill:#ffffff; stroke:#cbd5e1; stroke-width:1.5; }
+      .ln { stroke:#94a3b8; stroke-width:2; fill:none; }
+    </style>
+  </defs>
+
+  <rect width="1200" height="1360" fill="#ffffff"/>
+
+  <!-- Title -->
+  <text x="600" y="48" text-anchor="middle" class="t" style="font-size:30px;font-weight:700">mini GPT 전체 흐름</text>
+  <text x="600" y="78" text-anchor="middle" class="t d">텍스트가 token → 벡터 → 문맥 벡터 → logits를 거쳐 학습·생성·분류로 이어지는 과정</text>
+  <text x="1000" y="112" text-anchor="middle" class="t sm" style="font-weight:700">tensor shape</text>
+
+  <!-- 1. Text -->
+  <rect x="150" y="120" width="700" height="70" rx="6" class="box"/>
+  <text x="500" y="152" text-anchor="middle" class="t h">입력 텍스트</text>
+  <text x="500" y="176" text-anchor="middle" class="t d">"이 영화는 정말 재밌다"</text>
+  <line x1="500" y1="190" x2="500" y2="226" class="ln" marker-end="url(#arr)"/>
+
+  <!-- 2. BPE -->
+  <rect x="150" y="230" width="700" height="90" rx="6" class="box"/>
+  <rect x="164" y="242" width="70" height="24" rx="12" fill="#f1f5f9"/><text x="199" y="259" text-anchor="middle" class="t tag">Day 2</text>
+  <text x="500" y="266" text-anchor="middle" class="t h">BPE 토큰화</text>
+  <text x="500" y="296" text-anchor="middle" class="t d">UTF-8 바이트(0~255) → 자주 붙는 쌍 merge → token ID</text>
+  <text x="880" y="282" class="s">(B, T)</text>
+  <line x1="500" y1="320" x2="500" y2="356" class="ln" marker-end="url(#arr)"/>
+
+  <!-- 3. Dataset -->
+  <rect x="150" y="360" width="700" height="90" rx="6" class="box"/>
+  <rect x="164" y="372" width="70" height="24" rx="12" fill="#f1f5f9"/><text x="199" y="389" text-anchor="middle" class="t tag">Day 3</text>
+  <text x="500" y="396" text-anchor="middle" class="t h">Next-token Dataset</text>
+  <text x="500" y="426" text-anchor="middle" class="t d">슬라이딩 윈도로 input을 자르고, target = input을 한 칸 민 것</text>
+  <text x="880" y="412" class="s">(B, T) / (B, T)</text>
+  <line x1="500" y1="450" x2="500" y2="486" class="ln" marker-end="url(#arr)"/>
+
+  <!-- 4. Embedding -->
+  <rect x="150" y="490" width="700" height="90" rx="6" class="box"/>
+  <rect x="164" y="502" width="70" height="24" rx="12" fill="#f1f5f9"/><text x="199" y="519" text-anchor="middle" class="t tag">Day 3</text>
+  <text x="500" y="526" text-anchor="middle" class="t h">Token Embedding + Position Embedding</text>
+  <text x="500" y="556" text-anchor="middle" class="t d">"무슨 token인지" + "몇 번째 위치인지"를 더해 벡터로</text>
+  <text x="880" y="542" class="s">(B, T, C)</text>
+  <line x1="500" y1="580" x2="500" y2="616" class="ln" marker-end="url(#arr)"/>
+
+  <!-- 5. Transformer group -->
+  <rect x="110" y="620" width="780" height="330" rx="6" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+  <rect x="124" y="632" width="94" height="24" rx="12" fill="#f1f5f9"/><text x="171" y="649" text-anchor="middle" class="t tag">Day 4~6</text>
+  <text x="500" y="656" text-anchor="middle" class="t h">TransformerBlock × N (Pre-LN)</text>
+
+  <!-- row 1 -->
+  <rect x="140" y="690" width="150" height="80" rx="8" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
+  <text x="215" y="736" text-anchor="middle" class="t" style="font-size:18px;font-weight:700">LayerNorm</text>
+  <line x1="290" y1="730" x2="326" y2="730" class="ln" marker-end="url(#arr)"/>
+  <rect x="330" y="690" width="300" height="80" rx="8" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5"/>
+  <text x="480" y="722" text-anchor="middle" class="t" style="font-size:18px;font-weight:700">Causal Multi-Head Attention</text>
+  <text x="480" y="750" text-anchor="middle" class="t sm">token 사이 정보 섞기 · 미래 위치 마스킹</text>
+  <line x1="630" y1="730" x2="666" y2="730" class="ln" marker-end="url(#arr)"/>
+  <rect x="670" y="690" width="190" height="80" rx="8" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
+  <text x="765" y="724" text-anchor="middle" class="t" style="font-size:18px;font-weight:700">Dropout</text>
+  <text x="765" y="752" text-anchor="middle" class="t sm">+ shortcut (입력 더하기)</text>
+  <text x="905" y="722" class="s" style="font-size:15px">weight</text>
+  <text x="905" y="744" class="s" style="font-size:15px">(B, H, T, T)</text>
+
+  <!-- connector row1 -> row2 -->
+  <path d="M765,770 L765,800 L215,800 L215,826" class="ln" marker-end="url(#arr)"/>
+
+  <!-- row 2 -->
+  <rect x="140" y="830" width="150" height="80" rx="8" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
+  <text x="215" y="876" text-anchor="middle" class="t" style="font-size:18px;font-weight:700">LayerNorm</text>
+  <line x1="290" y1="870" x2="326" y2="870" class="ln" marker-end="url(#arr)"/>
+  <rect x="330" y="830" width="300" height="80" rx="8" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5"/>
+  <text x="480" y="862" text-anchor="middle" class="t" style="font-size:18px;font-weight:700">FeedForward</text>
+  <text x="480" y="890" text-anchor="middle" class="t sm">token마다 따로 · C → 4C → C (GELU)</text>
+  <line x1="630" y1="870" x2="666" y2="870" class="ln" marker-end="url(#arr)"/>
+  <rect x="670" y="830" width="190" height="80" rx="8" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
+  <text x="765" y="864" text-anchor="middle" class="t" style="font-size:18px;font-weight:700">Dropout</text>
+  <text x="765" y="892" text-anchor="middle" class="t sm">+ shortcut (입력 더하기)</text>
+  <text x="905" y="876" class="s">(B, T, C)</text>
+
+  <line x1="500" y1="950" x2="500" y2="986" class="ln" marker-end="url(#arr)"/>
+
+  <!-- 6. Output -->
+  <rect x="150" y="990" width="700" height="90" rx="6" class="box"/>
+  <rect x="164" y="1002" width="70" height="24" rx="12" fill="#f1f5f9"/><text x="199" y="1019" text-anchor="middle" class="t tag">Day 7</text>
+  <text x="500" y="1026" text-anchor="middle" class="t h">final_norm → out_head</text>
+  <text x="500" y="1056" text-anchor="middle" class="t d">위치마다 "다음 token이 사전의 각 token일 점수" (logits)</text>
+  <text x="880" y="1042" class="s">(B, T, V)</text>
+
+  <!-- branches -->
+  <path d="M500,1080 L500,1100 L210,1100 L210,1136" class="ln" marker-end="url(#arr)"/>
+  <path d="M500,1100 L500,1136" class="ln" marker-end="url(#arr)"/>
+  <path d="M500,1100 L790,1100 L790,1136" class="ln" marker-end="url(#arr)"/>
+
+  <!-- branch 1: pretraining -->
+  <rect x="50" y="1140" width="320" height="180" rx="6" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5"/>
+  <rect x="64" y="1152" width="70" height="24" rx="12" fill="#f1f5f9"/><text x="99" y="1169" text-anchor="middle" class="t tag">Day 7</text>
+  <text x="210" y="1206" text-anchor="middle" class="t h">사전 학습</text>
+  <text x="210" y="1238" text-anchor="middle" class="t d">target과 cross entropy</text>
+  <text x="210" y="1262" text-anchor="middle" class="t d">학습 전 loss ≈ ln(V)</text>
+  <text x="210" y="1296" text-anchor="middle" class="s" style="font-size:15px">(B·T, V) vs (B·T,)</text>
+
+  <!-- branch 2: generation -->
+  <rect x="400" y="1140" width="320" height="180" rx="6" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5"/>
+  <rect x="414" y="1152" width="110" height="24" rx="12" fill="#f1f5f9"/><text x="469" y="1169" text-anchor="middle" class="t tag">Day 7 · 심화</text>
+  <text x="560" y="1206" text-anchor="middle" class="t h">텍스트 생성</text>
+  <text x="560" y="1238" text-anchor="middle" class="t d">마지막 위치 logits → token 선택</text>
+  <text x="560" y="1262" text-anchor="middle" class="t d">greedy / temperature · top-k</text>
+  <text x="560" y="1296" text-anchor="middle" class="t d">입력 끝에 붙여 반복</text>
+
+  <!-- branch 3: classification -->
+  <rect x="750" y="1140" width="400" height="180" rx="6" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5"/>
+  <rect x="764" y="1152" width="70" height="24" rx="12" fill="#f1f5f9"/><text x="799" y="1169" text-anchor="middle" class="t tag">Day 8</text>
+  <text x="950" y="1206" text-anchor="middle" class="t h">감성 분류 미세 튜닝</text>
+  <text x="950" y="1238" text-anchor="middle" class="t d">out_head 교체 (C → 2), 일부 층만 학습</text>
+  <text x="950" y="1262" text-anchor="middle" class="t d">마지막 non-pad 위치의 logits</text>
+  <text x="950" y="1296" text-anchor="middle" class="s" style="font-size:15px">(B, 2)</text>
+
+  <text x="600" y="1348" text-anchor="middle" class="t sm">B: batch · T: token 수 · C: emb_dim · H: head 수 · V: vocab_size</text>
+<metadata><c2pa:manifest>AAAWgmp1bWIAAAAeanVtZGMycGEAEQAQgAAAqgA4m3EDYzJwYQAAABZcanVtYgAAAEdqdW1kYzJtYQARABCAAACqADibcQN1cm46YzJwYTo1NWY3ODYxMi05MzA1LTRlMmYtOGVjMS04ZjIzOWZmYTk1NjAAAAADl2p1bWIAAAApanVtZGMyYXMAEQAQgAAAqgA4m3EDYzJwYS5hc3NlcnRpb25zAAAAALxqdW1iAAAARGp1bWRjYm9yABEAEIAAAKoAOJtxE2MycGEuaW5ncmVkaWVudC52MwAAAAAYYzJzaBsgUHeU1qZOqynKud7EfLgAAABwY2JvcqNpZGM6Zm9ybWF0bWltYWdlL3N2Zyt4bWxqaW5zdGFuY2VJRHgseG1wOmlpZDoxYmFkZDBhYy01ZjdiLTQxZWUtYmRjYS01NTVhYWUyNTU2MGJscmVsYXRpb25zaGlwaHBhcmVudE9mAAAB4mp1bWIAAABBanVtZGNib3IAEQAQgAAAqgA4m3ETYzJwYS5hY3Rpb25zLnYyAAAAABhjMnNol3Q980a9jdWua3DddrBYtwAAAZljYm9yomdhY3Rpb25zgqJmYWN0aW9ua2MycGEub3BlbmVkanBhcmFtZXRlcnOha2luZ3JlZGllbnRzgaJjdXJseC1zZWxmI2p1bWJmPWMycGEuYXNzZXJ0aW9ucy9jMnBhLmluZ3JlZGllbnQudjNkaGFzaFgg+RfgOYKeyoj3niofrh29H+MStvMBkr95wXMZ4jd/RGSkZmFjdGlvbngdY29tLmFudGhyb3BpYy5jbGF1ZGUucHJvdmlkZWRqcGFyYW1ldGVyc6F4H2NvbS5hbnRocm9waWMub3JpZ2luLWNvbmZpZGVuY2VndW5rbm93bmtkZXNjcmlwdGlvbnhmQ2xhdWRlIHByb3ZpZGVkIHRoaXMgZmlsZSBhdCB0aGUgcmVxdWVzdCBvZiBhIHVzZXIgYW5kIG1heSBoYXZlIGNyZWF0ZWQgb3IgbW9kaWZpZWQgdGhlIGZpbGUgY29udGVudHMubXNvZnR3YXJlQWdlbnShZG5hbWVmQ2xhdWRlcmFsbEFjdGlvbnNJbmNsdWRlZPUAAADIanVtYgAAAEBqdW1kY2JvcgARABCAAACqADibcRNjMnBhLmhhc2guZGF0YQAAAAAYYzJzaOiLSlnDPYDq43ja93fTiboAAACAY2JvcqVjYWxnZnNoYTI1NmNwYWRMAAAAAAAAAAAAAAAAZGhhc2hYIGGlo0V//kdNA63AccNMi6UhdydO1hvG6I9Eov0D769EZG5hbWVuanVtYmYgbWFuaWZlc3RqZXhjbHVzaW9uc4GiZXN0YXJ0GSRNZmxlbmd0aBkeBAAAAj5qdW1iAAAAJ2p1bWRjMmNsABEAEIAAAKoAOJtxA2MycGEuY2xhaW0udjIAAAACD2Nib3KlY2FsZ2ZzaGEyNTZpc2lnbmF0dXJleE1zZWxmI2p1bWJmPS9jMnBhL3VybjpjMnBhOjU1Zjc4NjEyLTkzMDUtNGUyZi04ZWMxLThmMjM5ZmZhOTU2MC9jMnBhLnNpZ25hdHVyZWppbnN0YW5jZUlEeCx4bXA6aWlkOmQxODk4ODJjLWUwMGItNGJlMi04OTQ2LTQ5ZjQxYTRkYzhiM3JjcmVhdGVkX2Fzc2VydGlvbnODomN1cmx4LXNlbGYjanVtYmY9YzJwYS5hc3NlcnRpb25zL2MycGEuaW5ncmVkaWVudC52M2RoYXNoWCD5F+A5gp7KiPeeKh+uHb0f4xK28wGSv3nBcxniN39EZKJjdXJseCpzZWxmI2p1bWJmPWMycGEuYXNzZXJ0aW9ucy9jMnBhLmFjdGlvbnMudjJkaGFzaFggCNqx29O6eyGZtFjnI8QRw0DInPKE7En6RIvxeenXbLaiY3VybHgpc2VsZiNqdW1iZj1jMnBhLmFzc2VydGlvbnMvYzJwYS5oYXNoLmRhdGFkaGFzaFggciuH6cyO3+cPwK+p+Xq7Zkcqb53fwi3eb7oqw55SLOt0Y2xhaW1fZ2VuZXJhdG9yX2luZm+jZG5hbWVvQW50aHJvcGljIEZpbGVzZ3ZlcnNpb25lMS4wLjBrc3BlY1ZlcnNpb25lMi40LjAAABA4anVtYgAAAChqdW1kYzJjcwARABCAAACqADibcQNjMnBhLnNpZ25hdHVyZQAAABAIY2JvctKEWQISogEmGCFZAgowggIGMIIBjaADAgECAhRA5aAK7sI50L64g/oGQgU9Z1UTADAKBggqhkjOPQQDAzBJMRcwFQYDVQQKEw5BbnRocm9waWMsIFBCQzEuMCwGA1UEAxMlQW50aHJvcGljIENvbnRlbnQgQ3JlZGVudGlhbHMgUm9vdCBDQTAeFw0yNjA4MDcxODQzNTZaFw0yODA4MDYxOTQzNTZaMEQxFzAVBgNVBAoTDkFudGhyb3BpYywgUEJDMSkwJwYDVQQDEyBBbnRocm9waWMgQ2xhdWRlIENvbnRlbnQgU2lnbmluZzBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABJh6CmvLUBgFFNU0vUKlOVtE6djd17L5SuwX0LemFisBM3dkd/3cyjxFA3Qo5S46fX0/ihY0VZ7mfb9KF703t5OjWDBWMA4GA1UdDwEB/wQEAwIHgDAVBgNVHSUEDjAMBgorBgEEAYPoXgIBMAwGA1UdEwEB/wQCMAAwHwYDVR0jBBgwFoAUzlHiBIFOZFsj+OPEz5o+nMHXXMIwCgYIKoZIzj0EAwMDZwAwZAIwMXMdFJ4BetLLVY7ORuE9noqbbAZOZn/aArXyTwFAZfKrPzxF2vPoJNf1+UCdg1XGAjBwX1zd9WGqYkqmL5SFqw1QySjr1zJfpJM9+1rdDwSPLMOPOjKuiXjoU/pUUeG9RwmhY3BhZFkNngAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPZYQOVPo3cFqN5e7EcmUw9Q9i0Vl2v//soHjEHfO/FxTRRADWzywtdllgLwqy7X87f/GI1n+grw6o/2L6DLPq0gOsk=</c2pa:manifest></metadata></svg>
