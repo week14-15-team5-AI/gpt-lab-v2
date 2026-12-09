@@ -34,7 +34,7 @@ text -> BPE token IDs -> (input, target)       (B, T)
 
 | 부분 | 판단한 지점 |
 |---|---|
-| BPE | 쌍 세기는 겹쳐 세고(`aaa` → 2), 치환은 겹치지 않게 한다. merges는 학습 순서대로 적용한다. ID: 0~3 특수 / 4~259 바이트 / 260+ merge |
+| BPE | 쌍 세기는 겹쳐 세고(`aaa` → 2), 치환은 겹치지 않게 한다. merges는 학습 순서대로 적용한다. ID: 0\~3 특수 / 4\~259 바이트 / 260+ merge |
 | decode | token 하나가 한글 한 글자의 일부 바이트만 가질 수 있어, 바이트를 모두 이어 붙인 뒤 한 번만 디코드한다 |
 | Dataset | `range(0, len - max_length, stride)`: `y`의 마지막 인덱스가 범위 안에 있어야 길이가 같은 샘플만 나온다 |
 | 위치 임베딩 | `context_length`가 아니라 실제 길이 T로 `arange(T)` |
@@ -49,7 +49,7 @@ text -> BPE token IDs -> (input, target)       (B, T)
 
 ## 3. 검증 결과
 
-- 전체 테스트: 84 passed (Day 2~8)
+- 전체 테스트: 84 passed (Day 2\~8)
 - 초기 loss 5.939 vs ln(300) = 5.704
 - causal mask: 상삼각 가중치 0, 미래 token을 바꿔도 과거 출력 동일
 - LayerNorm: 평균 0, 표준편차 1, `nn.LayerNorm`과 일치. 한 위치를 바꾸면 FFN 출력은 그대로, MHA 출력은 달라짐
@@ -91,7 +91,7 @@ text -> BPE token IDs -> (input, target)       (B, T)
 
 | 출처 | 내용 | 검증 |
 |---|---|---|
-| 교재 1~6장, 5.3 | 구현 전반, temperature·top-k | 과제 코드와의 차이 비교, `temperature=0`이 greedy와 같은지 확인 |
+| 교재 1\~6장, 5.3 | 구현 전반, temperature·top-k | 과제 코드와의 차이 비교, `temperature=0`이 greedy와 같은지 확인 |
 | AI (Claude) | 개념 질문, 오류 메시지 해석, 8장 실험 설계·지표·top-p 구현 | 작은 예시로 shape 확인, 테스트 재실행, 같은 seed로 결과 재현 |
 
 ---
@@ -128,9 +128,9 @@ greedy 생성에서 "가고가고…" 같은 반복이 나왔고, 이것이 학�
 | 설정 | 고유 token 비율 (Light → Basic) | U+FFFD (Light → Basic) |
 |---|---|---|
 | greedy | 0.77 → 0.53 | 2 → 0 |
-| temperature 1.0 | 0.90~0.97 → 0.97~1.00 | 1~4 → 0~3 |
-| temperature 2.0 | 0.90~1.00 → 0.97~1.00 | 7~10 → 3~5 |
-| top-k 5 | 0.77~0.87 → 0.70~0.87 | 1~3 → 0 |
+| temperature 1.0 | 0.90\~0.97 → 0.97\~1.00 | 1\~4 → 0\~3 |
+| temperature 2.0 | 0.90\~1.00 → 0.97\~1.00 | 7\~10 → 3\~5 |
+| top-k 5 | 0.77\~0.87 → 0.70\~0.87 | 1\~3 → 0 |
 
 ![temperature에 따른 다음 token 분포](data/decoding_temperature.png)
 
@@ -142,8 +142,8 @@ greedy 생성에서 "가고가고…" 같은 반복이 나왔고, 이것이 학�
 
 | 실서비스형 설정 (Basic) | 첫 위치 후보 수 | 고유 token 비율 |
 |---|---:|---|
-| temperature 0.7, top-p 0.9 | 683 | 0.93~0.97 |
-| temperature 0.7, top-k 40 | 40 | 0.73~0.97 |
+| temperature 0.7, top-p 0.9 | 683 | 0.93\~0.97 |
+| temperature 0.7, top-k 40 | 40 | 0.73\~0.97 |
 
 ![실서비스형 디코딩 설정 비교](data/decoding_practical.png)
 
