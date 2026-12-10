@@ -161,19 +161,36 @@ flowchart TD
     F -->|"마지막 non-pad 토큰 위치에서 선택"| H(["분류 점수 (긍정·부정 logits)"])
 ```
 
-**구현 연결.** BPE의 `get_pair_counts`와 `merge_pair`는 `BPETokenizer.train`에서 사용한다. `GPTDatasetV1`은 토큰 목록에서 길이 `max_length`인 입력과 한 칸 이동한 정답을 자른다. 블록의 attention은 `MultiHeadAttention.forward`에서 Q·K·V를 head로 나눈 뒤 `scaled_dot_product_attention`에서 스케일링, causal mask, softmax, Value 가중합을 계산한다. 블록은 attention과 GELU가 포함된 FFN 경로에 각각 residual 연결을 둔다. 생성의 greedy 반복은 `generate_text_simple`에서 구현했고, 디코딩 비교는 같은 모델에 제공 함수 `generate`를 적용했다. 감성 분류에서는 `prepare_for_classification`과 `last_token_logits`를 구현했다.
 
 ### · 검증과 규모별 실행
 
-전체 자가 점검은 **84개 통과**했다. 같은 배치를 200회 학습했을 때 loss는 **5.6743 → 0.0030**이었다. 이 실험은 학습 루프의 연결을 점검하기 위해 선택했다. 별도의 검증 배치에서는 아래와 같이 각 규모의 첫 평가와 마지막 기록을 비교했다.
+- **전체 자가 점검** · 84개 통과
+- **Tiny-batch overfit** · 같은 배치로 200스텝 학습, loss **5.6743 → 0.0030**
+- **규모별 검증 loss** · 첫 평가 → 마지막 기록
 
-| 규모 | 파라미터 | 사전 학습 검증 loss |
-|---|---:|---:|
-| Smoke | 140,160 | 5.802 → 4.434 |
-| Light | 660,224 | 7.063 → 5.630 |
-| Basic | 2,954,112 | 8.162 → 6.809 |
+**사전 학습 실행 결과**
 
-규모별로 어휘와 데이터가 달랐으므로 loss는 각 실행 안에서의 변화로 읽었다. Basic에서 BPE 학습과 인코딩에만 **38분 22초**가 걸렸다. 사전 학습 결과와 평가는 [REPORT.md](REPORT.md), 원본 출력은 [gpt-lab.ipynb](gpt-lab.ipynb)에 있다.
+| 규모 | 어휘 크기 | 문맥 길이 | 파라미터 | Epoch / 전체 step | Train loss | 검증 loss | 균등 예측 기준 `ln(vocab_size)` | 검증 loss 감소폭 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Smoke | 300 | 32 | 140,160 | 1 / 67 | 5.750 → 4.556 | 5.802 → 4.434 | 5.704 | 1.368 |
+| Light | 1,000 | 64 | 660,224 | 5 / 800 | 7.094 → 5.456 | 7.063 → 5.630 | 6.908 | 1.433 |
+| Basic | 3,000 | 128 | 2,954,112 | 2 / 784 | 8.161 → 6.744 | 8.162 → 6.809 | 8.006 | 1.353 |
+
+- **실행 환경** · Windows 로컬 Jupyter · PyTorch `2.7.1+cu118` · GTX 1660 Ti
+- **Basic CPU 전처리** · BPE 어휘 학습 1,610초 + 인코딩 692초 = **38분 22초**
+- **loss 해석** · 첫 평가 → 마지막 기록. 어휘와 데이터가 달라 각 실행 안에서의 변화로 해석
+
+![검증 loss 2×2 비교: 처음과 마지막 기록, 균등 예측 기준 대비 변화, 원래 값, 감소폭](validation-loss-grid.png)
+
+**학습 중 loss 변화**
+
+![Smoke 사전 학습 loss 곡선](assets/pretraining/loss_smoke.png)
+
+![Light 사전 학습 loss 곡선](assets/pretraining/loss_light.png)
+
+![Basic 사전 학습 loss 곡선](assets/pretraining/loss_basic.png)
+
+상세 실행 조건과 분류 결과는 [REPORT.md](REPORT.md), 학습 로그는 [gpt-lab.ipynb](gpt-lab.ipynb)에 있다.
 
 ### · 실험과 결과
 
