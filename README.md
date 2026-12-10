@@ -123,14 +123,45 @@ python tools/selfcheck.py --all
 
 ###  · 전체 흐름
 
+| 범례 | 의미 |
+|---|---|
+| 직사각형 | 처리 단계 |
+| 원통 | 입력 데이터 또는 저장된 가중치 |
+| 둥근 상자 | 출력 결과 |
+| 화살표의 라벨 | 단계 사이에 전달되는 값 |
+
 ```mermaid
-flowchart LR
-    A["데이터셋(NSMC 영화 리뷰)"] --> B["인코딩(UTF-8 · BPE 토큰화)"]
-    B --> C["다음 토큰 예측으로 GPT 사전 학습"]
-    C --> D["Checkpoint"]
-    D --> E["같은 프롬프트로 디코딩 비교"]
-    D --> F["분류 헤드로 교체 후 감성 분류"]
+flowchart TD
+    A[("데이터셋 (NSMC 영화 리뷰)")] --> B["토큰화 (BPE)<br/>텍스트 → UTF-8 바이트 → 토큰 ID"]
+    V["토크나이저 학습 (BPE 어휘 구성)<br/>인접 쌍 빈도 집계 → 최빈 쌍 병합<br/>(자주 함께 나오는 바이트를 한 토큰으로 표현)"] --> B
+    B --> C["슬라이딩 윈도우를 이용한 데이터 샘플링<br/>(입력·타깃 쌍 구성, 타깃은 입력보다 한 토큰 뒤)<br/>예시: 입력 [10, 20, 30] · 타깃 [20, 30, 40]"]
+
+    subgraph GPT["GPT 순전파 (GPTModel.forward)"]
+        I["임베딩 (토큰 ID를 벡터로 변환)<br/>토큰 임베딩 + 위치 임베딩<br/>(토큰의 종류와 순서를 함께 전달)"]
+        subgraph T["TransformerBlock 반복 (문맥을 단계적으로 반영)"]
+            direction TD
+            N1["pre-LayerNorm (어텐션 입력 정규화)"]
+            N1 --> AT["Causal multi-head attention<br/>(현재·이전 토큰의 정보 결합 후 잔차 연결)"]
+            AT --> N2["pre-LayerNorm (FFN 입력 정규화)"]
+            N2 --> FF["FFN (토큰별 비선형 변환 후 잔차 연결)"]
+        end
+        I --> N1
+        FF --> O["언어 모델 출력 헤드<br/>최종 정규화 → 어휘별 logits<br/>(다음 토큰 후보마다 점수 계산)"]
+    end
+
+    C -->|"입력 토큰"| I
+    C -->|"정답 토큰"| L["다음 토큰 손실 (calc_loss_batch)<br/>위치별 교차 엔트로피<br/>(실제 다음 토큰에 얼마나 높은 확률을 줬는지 평가)"]
+    O -->|"예측 logits"| L
+    L --> U["모델 학습 (역전파 · 가중치 갱신)<br/>(다음 토큰 예측 손실을 줄이도록 학습)"]
+    U --> D[("체크포인트 (사전 학습 가중치)<br/>(생성과 분류에 학습 결과 재사용)")]
+
+    D --> G["자기회귀 생성<br/>최근 문맥 → 마지막 위치의 logits → 새 토큰 추가<br/>(새 토큰을 다음 예측의 문맥에 포함)"]
+    G --> E["디코딩 전략 비교 (같은 모델·프롬프트)<br/>Greedy · Temperature · Top-k<br/>(토큰 선택 방식에 따른 출력 차이 관찰)"]
+    D --> F["분류 미세 튜닝 (감성 분류)<br/>분류 헤드 교체 · 마지막 블록과 final_norm 조정<br/>(사전 학습 표현을 긍정·부정 분류에 맞게 조정)"]
+    F -->|"마지막 non-pad 토큰 위치에서 선택"| H(["분류 점수 (긍정·부정 logits)"])
 ```
+
+**구현 연결.** BPE의 `get_pair_counts`와 `merge_pair`는 `BPETokenizer.train`에서 사용한다. `GPTDatasetV1`은 토큰 목록에서 길이 `max_length`인 입력과 한 칸 이동한 정답을 자른다. 블록의 attention은 `MultiHeadAttention.forward`에서 Q·K·V를 head로 나눈 뒤 `scaled_dot_product_attention`에서 스케일링, causal mask, softmax, Value 가중합을 계산한다. 블록은 attention과 GELU가 포함된 FFN 경로에 각각 residual 연결을 둔다. 생성의 greedy 반복은 `generate_text_simple`에서 구현했고, 디코딩 비교는 같은 모델에 제공 함수 `generate`를 적용했다. 감성 분류에서는 `prepare_for_classification`과 `last_token_logits`를 구현했다.
 
 ### · 검증과 규모별 실행
 
